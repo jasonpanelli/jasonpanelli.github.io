@@ -612,29 +612,53 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
   }
 
   const availableDegrees = [...degreeToOffsets.keys()];
-  const chosenOffsets = [0]; // Note 1 is always root (do, offset 0)
+  const prevOffsets = sequenceOffsets.length === length ? [...sequenceOffsets] : null;
+  const prevPcs = prevOffsets ? prevOffsets.map((o) => ((o % 12) + 12) % 12) : null;
 
-  for (let i = 1; i < length; i++) {
-    const prevOff = chosenOffsets[i - 1];
+  const rollCandidateOffsets = () => {
+    const candidate = [0]; // Note 1 is always root (do, offset 0)
+    for (let i = 1; i < length; i++) {
+      const prevOff = candidate[i - 1];
 
-    let eligibleDegrees = availableDegrees;
-    if (!settings.allowRepeats) {
-      const nonRepeating = availableDegrees.filter((deg) =>
-        degreeToOffsets.get(deg).some((off) => off !== prevOff)
-      );
-      if (nonRepeating.length > 0) {
-        eligibleDegrees = nonRepeating;
+      let eligibleDegrees = availableDegrees;
+      if (!settings.allowRepeats) {
+        const nonRepeating = availableDegrees.filter((deg) =>
+          degreeToOffsets.get(deg).some((off) => off !== prevOff)
+        );
+        if (nonRepeating.length > 0) {
+          eligibleDegrees = nonRepeating;
+        }
       }
-    }
 
-    const deg = randomItem(eligibleDegrees);
-    let candidateOffsets = degreeToOffsets.get(deg);
-    if (!settings.allowRepeats) {
-      const filtered = candidateOffsets.filter((off) => off !== prevOff);
-      if (filtered.length > 0) candidateOffsets = filtered;
-    }
+      const deg = randomItem(eligibleDegrees);
+      let candidateOffsets = degreeToOffsets.get(deg);
+      if (!settings.allowRepeats) {
+        const filtered = candidateOffsets.filter((off) => off !== prevOff);
+        if (filtered.length > 0) candidateOffsets = filtered;
+      }
 
-    chosenOffsets.push(randomItem(candidateOffsets));
+      candidate.push(randomItem(candidateOffsets));
+    }
+    return candidate;
+  };
+
+  // Avoid repeating the previous sequence's solfege pattern (or exact pitch contour) back-to-back
+  let chosenOffsets = rollCandidateOffsets();
+  if (prevOffsets) {
+    const isSameSolfege = (offs) =>
+      arraysEqual(offs.map((o) => ((o % 12) + 12) % 12), prevPcs);
+
+    let attempts = 0;
+    while (attempts < 16 && isSameSolfege(chosenOffsets)) {
+      chosenOffsets = rollCandidateOffsets();
+      attempts++;
+    }
+    // If only 1 solfege degree is allowed across multiple octaves, still avoid identical pitch contour
+    let contourAttempts = 0;
+    while (contourAttempts < 12 && arraysEqual(chosenOffsets, prevOffsets)) {
+      chosenOffsets = rollCandidateOffsets();
+      contourAttempts++;
+    }
   }
 
   sequenceOffsets = chosenOffsets;
