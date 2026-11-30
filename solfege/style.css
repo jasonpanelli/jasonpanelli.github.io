@@ -604,6 +604,22 @@ button {
   opacity: 0.9;
 }
 
+.feedback-stats-btn {
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.feedback-stats-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 /* Solfege Input Section */
 .input-section {
   background: var(--surface);
@@ -1160,6 +1176,105 @@ button {
   background: var(--bg);
   border: 1px dashed var(--border);
   border-radius: 12px;
+}
+
+.run-complete-callout {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(56, 189, 248, 0.12));
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  border-radius: 13px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.run-complete-callout.is-below {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(56, 189, 248, 0.1));
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.run-complete-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.run-complete-sub {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.confusions-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.confusion-pill {
+  background: var(--error-soft);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  color: #fda4af;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.run-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.run-history-row {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.run-history-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.run-history-date {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.run-history-score {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.run-history-score.is-pass {
+  color: #34d399;
+}
+
+.stats-footer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 2px;
+}
+
+.stats-footer-stack > .btn-primary {
+  width: 100%;
+}
+
+.weak-row {
+  grid-template-columns: 54px 1fr 84px;
 }
 
 /* Settings Controls */

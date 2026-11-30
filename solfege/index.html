@@ -157,6 +157,8 @@
         </button>
       </div>
       <div class="modal-body">
+        <div id="run-complete-callout" class="run-complete-callout hidden"></div>
+
         <div id="stats-overview-cards" class="stats-overview-cards"></div>
 
         <div class="setting-group">
@@ -167,17 +169,36 @@
           <p id="cadence-phase-desc" class="info-note"></p>
         </div>
 
+        <div id="confusions-group" class="setting-group hidden">
+          <div class="setting-header">
+            <span class="setting-title">Top Confusion Pairs</span>
+            <span class="setting-hint">Balanced contrast targets</span>
+          </div>
+          <div id="confusions-list" class="confusions-list"></div>
+        </div>
+
         <div class="setting-group">
           <div class="setting-header">
-            <span class="setting-title">Solfege Accuracy Breakdown</span>
+            <span class="setting-title">Pitch Accuracy & Coverage</span>
             <span class="setting-hint">Weakest first</span>
           </div>
           <div id="weak-spots-list" class="weak-spots-list"></div>
         </div>
 
-        <div class="setting-footer-actions">
-          <button id="reset-stage-stats-btn" class="btn btn-danger-ghost" type="button">Reset Stage Progress</button>
-          <button id="done-stats-btn" class="btn btn-primary" type="button">Done</button>
+        <div id="run-history-group" class="setting-group hidden">
+          <div class="setting-header">
+            <span class="setting-title">Completed Runs</span>
+            <span id="best-run-hint" class="setting-hint"></span>
+          </div>
+          <div id="run-history-list" class="run-history-list"></div>
+        </div>
+
+        <div class="stats-footer-stack">
+          <button id="new-run-btn" class="btn btn-primary" type="button">↻ Start New 200-Trial Run</button>
+          <div class="setting-footer-actions">
+            <button id="reset-stage-stats-btn" class="btn btn-danger-ghost" type="button">Clear All Stage Data</button>
+            <button id="done-stats-btn" class="btn btn-secondary" type="button">Done</button>
+          </div>
         </div>
       </div>
     </div>
@@ -248,6 +269,18 @@
               <option value="10">B♭</option>
               <option value="11">B</option>
             </select>
+          </div>
+        </div>
+
+        <!-- Sampling Mode -->
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title">Note Sampling</label>
+            <span id="sampling-hint" class="setting-hint">Coverage + gentle weighting</span>
+          </div>
+          <div id="sampling-mode-control" class="segmented-control cols-2" role="radiogroup" aria-label="Note sampling mode">
+            <button type="button" class="seg-btn" data-sampling-mode="adaptive">Adaptive (Recommended)</button>
+            <button type="button" class="seg-btn" data-sampling-mode="uniform">Pure Uniform</button>
           </div>
         </div>
 

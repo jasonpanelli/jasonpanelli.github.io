@@ -199,6 +199,7 @@ const DEFAULT_SETTINGS = {
   keyMode: "every5",        // "every5" | "every10" | "every1" | "fixed"
   fixedKey: "0",            // "0".."11"
   speed: "medium",          // "slow" | "medium" | "fast"
+  samplingMode: "adaptive", // "adaptive" | "uniform"
   keypadStyle: "piano",     // "piano" | "grid"
   keypadMode: "allowed",    // "allowed" | "stable" | "all"
   allowRepeats: false,
@@ -212,8 +213,10 @@ let progressMap = loadProgress();
 let sequence = [];            // MIDI numbers [root, n2, ...]
 let sequenceOffsets = [];     // Signed offsets [0, off2, ...]
 let guesses = [];             // Semitone guesses [0, g2, ...]
+let slotReplayCounts = [];    // Individual note replays before Confirm (fluency signal)
 let activeSlot = 1;
 let isConfirmed = false;
+let clearDataArmed = false;
 
 let currentKeyPc = null;      // 0..11
 let currentRootMidi = null;   // Fixed across a key block
@@ -328,6 +331,7 @@ function loadSettings() {
         ? String(p.fixedKey)
         : "0",
       speed: SPEED_CONFIG[p.speed] ? p.speed : "medium",
+      samplingMode: ["adaptive", "uniform"].includes(p.samplingMode) ? p.samplingMode : "adaptive",
       keypadStyle: ["piano", "grid"].includes(p.keypadStyle) ? p.keypadStyle : "piano",
       keypadMode: ["allowed", "stable", "all"].includes(p.keypadMode) ? p.keypadMode : "allowed",
       allowRepeats: Boolean(p.allowRepeats),
@@ -368,13 +372,60 @@ function saveProgress() {
 function getStageProgress(stageId) {
   if (!progressMap[stageId]) {
     progressMap[stageId] = {
-      trials: [],       // Rolling last 200 booleans (true = entire sequence correct)
-      totalTrials: 0,
-      degreeStats: {},  // { "0": { correct: 0, total: 0 }, ... }
+      trials: [],           // Current run trials (0..200 booleans)
+      totalTrials: 0,       // Lifetime trials across runs
+      runCount: 1,          // Active run number (1, 2, ...)
+      history: [],          // Archived runs [{ run, n, correct, pct, date }]
+      degreeStats: {},      // Current run per-pc { correct, total }
+      offsetStats: {},      // Current run per-signed-offset { correct, total, weightedMisses, exposures }
+      priorOffsetStats: {}, // Light decayed carryover prior from previous run(s)
+      confusions: {},       // Current run symmetric confusion counts "pcA-pcB": count
       mastered: false
     };
+  } else {
+    // Backwards-compatible migration for existing saved progress
+    const rec = progressMap[stageId];
+    if (!Array.isArray(rec.trials)) rec.trials = [];
+    if (typeof rec.totalTrials !== "number") rec.totalTrials = rec.trials.length;
+    if (typeof rec.runCount !== "number") rec.runCount = 1;
+    if (!Array.isArray(rec.history)) rec.history = [];
+    if (!rec.degreeStats || typeof rec.degreeStats !== "object") rec.degreeStats = {};
+    if (!rec.offsetStats || typeof rec.offsetStats !== "object") rec.offsetStats = {};
+    if (!rec.priorOffsetStats || typeof rec.priorOffsetStats !== "object") rec.priorOffsetStats = {};
+    if (!rec.confusions || typeof rec.confusions !== "object") rec.confusions = {};
+
+    // One-time migration: carry legacy degreeStats into offsetStats so in-progress runs merge cleanly
+    if (Object.keys(rec.offsetStats).length === 0 && Object.keys(rec.degreeStats).length > 0) {
+      const stObj = STAGES.find((s) => s.id === stageId);
+      const stageOffsets = stObj ? stObj.offsets : settings.customOffsets;
+      Object.entries(rec.degreeStats).forEach(([degKey, st]) => {
+        if (!st || st.total <= 0) return;
+        const pc = Number(degKey);
+        const matching = stageOffsets.filter((o) => ((o % 12) + 12) % 12 === pc && (o !== 0 || stageOffsets.length <= 3 || !stageOffsets.includes(12)));
+        const targets = matching.length > 0 ? matching : stageOffsets.filter((o) => ((o % 12) + 12) % 12 === pc);
+        if (targets.length === 0) return;
+        const perTotal = Math.round(st.total / targets.length);
+        const perCorrect = Math.round(st.correct / targets.length);
+        const perMisses = Math.max(0, perTotal - perCorrect);
+        targets.forEach((off) => {
+          rec.offsetStats[String(off)] = {
+            correct: perCorrect,
+            total: perTotal,
+            weightedMisses: perMisses,
+            exposures: perTotal
+          };
+        });
+      });
+    }
   }
   return progressMap[stageId];
+}
+
+function ensureOffsetStat(map, offKey) {
+  if (!map[offKey]) {
+    map[offKey] = { correct: 0, total: 0, weightedMisses: 0, exposures: 0 };
+  }
+  return map[offKey];
 }
 
 function computeProgressMetrics(stageId) {
@@ -388,14 +439,88 @@ function computeProgressMetrics(stageId) {
     rec.mastered = true;
     saveProgress();
   }
+  const bestRunPct = rec.history.reduce((best, r) => (r.pct > best ? r.pct : best), pct ?? -1);
   return {
     n,
     right,
     pct,
+    runCount: rec.runCount,
+    history: rec.history,
+    bestRunPct: bestRunPct >= 0 ? bestRunPct : null,
     totalTrials: rec.totalTrials,
     mastered: rec.mastered,
-    degreeStats: rec.degreeStats
+    degreeStats: rec.degreeStats,
+    offsetStats: rec.offsetStats,
+    confusions: rec.confusions
   };
+}
+
+function startNewRun(stageId) {
+  const rec = getStageProgress(stageId);
+  const n = rec.trials.length;
+  const right = rec.trials.filter(Boolean).length;
+  const pct = n > 0 ? Math.round((right / n) * 100) : 0;
+
+  // Archive meaningful runs (at least 10 trials) into run history
+  if (n >= 10) {
+    const today = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    rec.history.unshift({
+      run: rec.runCount,
+      n,
+      correct: right,
+      pct,
+      date: today
+    });
+    if (rec.history.length > 20) rec.history.pop();
+  }
+
+  // Build light decayed carryover prior from completed run's weak spots
+  const nextPrior = {};
+  const DECAY = 0.35;
+  const MAX_PRIOR_TOTAL = 12;
+  const offsetEntries = Object.entries(rec.offsetStats);
+
+  if (offsetEntries.length > 0) {
+    offsetEntries.forEach(([offKey, st]) => {
+      if (!st || st.total <= 0) return;
+      const oldPrior = rec.priorOffsetStats[offKey] || { weightedMisses: 0, total: 0 };
+      const combinedTotal = st.total + oldPrior.total * 0.5;
+      const combinedMisses = st.weightedMisses + oldPrior.weightedMisses * 0.5;
+      const scale = Math.min(DECAY, MAX_PRIOR_TOTAL / Math.max(1, combinedTotal));
+      nextPrior[offKey] = {
+        total: Number((combinedTotal * scale).toFixed(2)),
+        weightedMisses: Number((combinedMisses * scale).toFixed(2))
+      };
+    });
+  } else {
+    // Migration fallback: seed prior from legacy degreeStats if user finished Run #1 before offsetStats existed
+    const activeOffsets = getActiveOffsets();
+    Object.entries(rec.degreeStats).forEach(([degKey, st]) => {
+      if (!st || st.total <= 0) return;
+      const pc = Number(degKey);
+      const matchingOffsets = activeOffsets.filter((o) => ((o % 12) + 12) % 12 === pc);
+      if (matchingOffsets.length === 0) return;
+      const misses = Math.max(0, st.total - st.correct);
+      const perTotal = st.total / matchingOffsets.length;
+      const perMisses = misses / matchingOffsets.length;
+      const scale = Math.min(DECAY, MAX_PRIOR_TOTAL / Math.max(1, perTotal));
+      matchingOffsets.forEach((off) => {
+        nextPrior[String(off)] = {
+          total: Number((perTotal * scale).toFixed(2)),
+          weightedMisses: Number((perMisses * scale).toFixed(2))
+        };
+      });
+    });
+  }
+
+  rec.priorOffsetStats = nextPrior;
+  rec.trials = [];
+  rec.degreeStats = {};
+  rec.offsetStats = {};
+  rec.confusions = {};
+  rec.runCount = (rec.runCount || 1) + 1;
+  // Preserve rec.mastered and rec.history!
+  saveProgress();
 }
 
 // --- Active Config Helpers ---
@@ -593,6 +718,88 @@ function ensureKeyForNewSequence(forceModulate = false, advanceBlock = false) {
   }
 }
 
+function clamp(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+function formatOffsetLabel(off, activeOffsets) {
+  const pc = ((off % 12) + 12) % 12;
+  const name = getSolfegeName(pc);
+  if (off === 0) return "do";
+  if (off === 12) return "↑do";
+  if (off < 0) return `↓${name}`;
+  const hasLowerTwin = activeOffsets.some((o) => o < 0 && ((o % 12) + 12) % 12 === pc);
+  return hasLowerTwin ? `↑${name}` : name;
+}
+
+function weightedRandomPick(items, getWeight) {
+  let total = 0;
+  const weights = items.map((item) => {
+    const w = Math.max(0.01, getWeight(item));
+    total += w;
+    return w;
+  });
+  let r = Math.random() * total;
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return items[i];
+  }
+  return items[items.length - 1];
+}
+
+function computeOffsetWeights(validOffsets, stageId) {
+  const weights = new Map();
+  if (settings.samplingMode !== "adaptive" || validOffsets.length === 0) {
+    validOffsets.forEach((o) => weights.set(o, 1.0));
+    return weights;
+  }
+
+  const rec = getStageProgress(stageId);
+  const ALPHA = 10;
+  const BASELINE_ERR = 0.15;
+
+  // 1) Smoothed difficulty rate per signed offset (current run + decayed prior)
+  const errRates = new Map();
+  let errSum = 0;
+  let expSum = 0;
+
+  validOffsets.forEach((off) => {
+    const key = String(off);
+    const cur = rec.offsetStats[key] || { total: 0, weightedMisses: 0, exposures: 0 };
+    const prior = rec.priorOffsetStats[key] || { total: 0, weightedMisses: 0 };
+    const effTotal = cur.total + prior.total;
+    const effMisses = cur.weightedMisses + prior.weightedMisses;
+    const smoothedErr = (effMisses + ALPHA * BASELINE_ERR) / (effTotal + ALPHA);
+    errRates.set(off, smoothedErr);
+    errSum += smoothedErr;
+    expSum += cur.exposures || 0;
+  });
+
+  const meanErr = errSum / validOffsets.length;
+
+  // 2) Compute tight difficulty multipliers [0.90, 1.12]
+  const diffMults = new Map();
+  let sumDiffMult = 0;
+  validOffsets.forEach((off) => {
+    const dm = clamp(1 + 0.9 * (errRates.get(off) - meanErr), 0.90, 1.12);
+    diffMults.set(off, dm);
+    sumDiffMult += dm;
+  });
+
+  // 3) Soft coverage guard around each pitch's OWN weighted target share (never cancels diffMult!)
+  validOffsets.forEach((off) => {
+    const key = String(off);
+    const cur = rec.offsetStats[key] || { exposures: 0 };
+    const dm = diffMults.get(off);
+    const targetExp = expSum * (dm / sumDiffMult);
+    const lag = targetExp - (cur.exposures || 0);
+    const covMult = clamp(1 + 0.12 * lag, 0.78, 1.35);
+    weights.set(off, dm * covMult);
+  });
+
+  return weights;
+}
+
 function generateSequence({ forceModulate = false, advanceBlock = false } = {}) {
   stopPlayback();
   ensureKeyForNewSequence(forceModulate, advanceBlock);
@@ -601,17 +808,21 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
   const offsets = getActiveOffsets();
   const rootMidi = currentRootMidi;
 
-  // Group allowed signed offsets by pitch class so each solfege degree is sampled evenly
-  const degreeToOffsets = new Map();
-  for (const off of offsets) {
+  const validOffsets = offsets.filter((off) => {
     const midi = rootMidi + off;
-    if (midi < MIN_MIDI || midi > MAX_MIDI) continue;
+    return midi >= MIN_MIDI && midi <= MAX_MIDI;
+  });
+
+  // Group allowed signed offsets by pitch class for uniform mode; use signed-offset weights in adaptive mode
+  const degreeToOffsets = new Map();
+  for (const off of validOffsets) {
     const pc = ((off % 12) + 12) % 12;
     if (!degreeToOffsets.has(pc)) degreeToOffsets.set(pc, []);
     degreeToOffsets.get(pc).push(off);
   }
 
   const availableDegrees = [...degreeToOffsets.keys()];
+  const offsetWeights = computeOffsetWeights(validOffsets, settings.activeStageId);
   const prevOffsets = sequenceOffsets.length === length ? [...sequenceOffsets] : null;
   const prevPcs = prevOffsets ? prevOffsets.map((o) => ((o % 12) + 12) % 12) : null;
 
@@ -620,24 +831,29 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
     for (let i = 1; i < length; i++) {
       const prevOff = candidate[i - 1];
 
-      let eligibleDegrees = availableDegrees;
-      if (!settings.allowRepeats) {
-        const nonRepeating = availableDegrees.filter((deg) =>
-          degreeToOffsets.get(deg).some((off) => off !== prevOff)
-        );
-        if (nonRepeating.length > 0) {
-          eligibleDegrees = nonRepeating;
+      if (settings.samplingMode === "adaptive") {
+        let pool = validOffsets;
+        if (!settings.allowRepeats) {
+          const filtered = validOffsets.filter((off) => off !== prevOff);
+          if (filtered.length > 0) pool = filtered;
         }
+        candidate.push(weightedRandomPick(pool, (off) => offsetWeights.get(off) || 1.0));
+      } else {
+        let eligibleDegrees = availableDegrees;
+        if (!settings.allowRepeats) {
+          const nonRepeating = availableDegrees.filter((deg) =>
+            degreeToOffsets.get(deg).some((off) => off !== prevOff)
+          );
+          if (nonRepeating.length > 0) eligibleDegrees = nonRepeating;
+        }
+        const deg = randomItem(eligibleDegrees);
+        let candidateOffsets = degreeToOffsets.get(deg);
+        if (!settings.allowRepeats) {
+          const filtered = candidateOffsets.filter((off) => off !== prevOff);
+          if (filtered.length > 0) candidateOffsets = filtered;
+        }
+        candidate.push(randomItem(candidateOffsets));
       }
-
-      const deg = randomItem(eligibleDegrees);
-      let candidateOffsets = degreeToOffsets.get(deg);
-      if (!settings.allowRepeats) {
-        const filtered = candidateOffsets.filter((off) => off !== prevOff);
-        if (filtered.length > 0) candidateOffsets = filtered;
-      }
-
-      candidate.push(randomItem(candidateOffsets));
     }
     return candidate;
   };
@@ -653,7 +869,6 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
       chosenOffsets = rollCandidateOffsets();
       attempts++;
     }
-    // If only 1 solfege degree is allowed across multiple octaves, still avoid identical pitch contour
     let contourAttempts = 0;
     while (contourAttempts < 12 && arraysEqual(chosenOffsets, prevOffsets)) {
       chosenOffsets = rollCandidateOffsets();
@@ -665,6 +880,7 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
   sequence = chosenOffsets.map((off) => rootMidi + off);
   guesses = Array(length).fill(null);
   guesses[0] = 0;
+  slotReplayCounts = Array(length).fill(0);
   activeSlot = 1;
   isConfirmed = false;
   cadencePlayedForCurrent = false;
@@ -749,6 +965,9 @@ async function playCadenceOnly() {
 
 async function playSingleNote(index) {
   if (!isAudioReady || !instrument || index < 0 || index >= sequence.length) return;
+  if (!isConfirmed && index >= 1 && slotReplayCounts[index] !== undefined) {
+    slotReplayCounts[index] += 1;
+  }
   stopPlayback();
   await ensureAudioStarted();
 
@@ -871,20 +1090,52 @@ function handleConfirm() {
   const length = getActiveLength();
   const rec = getStageProgress(settings.activeStageId);
 
+  const activeOffsets = getActiveOffsets();
   let correctCount = 0;
   const totalTestable = length - 1;
 
   for (let i = 1; i < length; i++) {
+    const actualOff = sequenceOffsets[i];
     const actual = getSemitoneOffset(sequence[i], rootMidi);
-    const isRight = guesses[i] === actual;
+    const guessed = guesses[i];
+    const isRight = guessed === actual;
     if (isRight) correctCount++;
 
+    // Per-pitch-class stats (legacy + aggregate)
     const degKey = String(actual);
     if (!rec.degreeStats[degKey]) {
       rec.degreeStats[degKey] = { correct: 0, total: 0 };
     }
     rec.degreeStats[degKey].total += 1;
     if (isRight) rec.degreeStats[degKey].correct += 1;
+
+    // Per-signed-offset stats (coverage + subtle difficulty + confusion-pair contrast)
+    const offStat = ensureOffsetStat(rec.offsetStats, String(actualOff));
+    offStat.total += 1;
+    offStat.exposures += 1;
+
+    if (isRight) {
+      offStat.correct += 1;
+      // Fluency hesitation signal (ARTS): 2+ individual replays before answering right
+      if ((slotReplayCounts[i] || 0) >= 2) {
+        offStat.weightedMisses += 0.25;
+      }
+    } else {
+      // Split confusion weight symmetrically (0.60 actual + 0.40 guessed counterpart)
+      // to sharpen the boundary without creating unequal base-rate guessing bias
+      offStat.weightedMisses += 0.60;
+
+      const pairKey = [Math.min(actual, guessed), Math.max(actual, guessed)].join("-");
+      rec.confusions[pairKey] = (rec.confusions[pairKey] || 0) + 1;
+
+      const guessedOffsets = activeOffsets.filter((o) => ((o % 12) + 12) % 12 === guessed);
+      if (guessedOffsets.length > 0) {
+        // Pick the closest register counterpart to actualOff so contrast stays in-register
+        guessedOffsets.sort((a, b) => Math.abs(a - actualOff) - Math.abs(b - actualOff));
+        const counterpartStat = ensureOffsetStat(rec.offsetStats, String(guessedOffsets[0]));
+        counterpartStat.weightedMisses += 0.40;
+      }
+    }
   }
 
   const isPerfect = correctCount === totalTestable;
@@ -1115,13 +1366,28 @@ function renderFeedbackBanner() {
   }
 
   const isPerfect = right === total;
+  const metrics = computeProgressMetrics(settings.activeStageId);
+  const runDone = metrics.n >= GOAL_TRIALS;
+
   banner.className = `feedback-banner ${isPerfect ? "is-perfect" : "is-partial"}`;
   banner.innerHTML = `
     <div>
       <div>${isPerfect ? `Perfect! ${right}/${total} right` : `${right}/${total} right`}</div>
-      <div class="feedback-sub">${isPerfect ? "Replay any note or tap Next Sequence when ready." : "Tap any note or Cadence above to compare before moving on."}</div>
+      <div class="feedback-sub">${
+        runDone
+          ? `${GOAL_TRIALS}/${GOAL_TRIALS} complete (${metrics.pct}%)! Ready to archive & start a new run.`
+          : isPerfect
+          ? "Replay any note or tap Next Sequence when ready."
+          : "Tap any note or Cadence above to compare before moving on."
+      }</div>
     </div>
+    ${runDone ? `<button type="button" class="feedback-stats-btn" id="banner-new-run-btn">New Run →</button>` : ""}
   `;
+
+  const bannerBtn = document.getElementById("banner-new-run-btn");
+  if (bannerBtn) {
+    bannerBtn.addEventListener("click", openStatsModal);
+  }
 }
 
 const PIANO_WHITE_SEMITONES = [0, 2, 4, 5, 7, 9, 11];
@@ -1313,7 +1579,15 @@ function renderStagesModal() {
 
       let statText = "Not started";
       if (m.mastered) {
-        statText = `★ Mastered (${m.pct}%)`;
+        if (m.n >= GOAL_TRIALS) {
+          statText = `★ Mastered (${m.pct}%)`;
+        } else if (m.n > 0) {
+          statText = `★ ${m.n}/${GOAL_TRIALS} · ${m.pct}%`;
+        } else if (m.bestRunPct !== null) {
+          statText = `★ Mastered (Best ${m.bestRunPct}%)`;
+        } else {
+          statText = "★ Mastered";
+        }
       } else if (m.n > 0) {
         statText = `${m.n}/${GOAL_TRIALS} · ${m.pct}%`;
       }
@@ -1366,10 +1640,25 @@ function renderStatsModal() {
   const stage = getActiveStage();
   const stageId = settings.activeStageId;
   const metrics = computeProgressMetrics(stageId);
+  const activeOffsets = getActiveOffsets();
 
   document.getElementById("stats-stage-subtitle").textContent = stage
-    ? `Stage ${stage.num} · ${stage.name}`
-    : "Custom Practice";
+    ? `Stage ${stage.num} · ${stage.name} · Run #${metrics.runCount}`
+    : `Custom Practice · Run #${metrics.runCount}`;
+
+  // Run Complete callout
+  const callout = document.getElementById("run-complete-callout");
+  if (metrics.n >= GOAL_TRIALS) {
+    const passed = metrics.pct >= GOAL_ACCURACY;
+    callout.className = `run-complete-callout${passed ? "" : " is-below"}`;
+    callout.innerHTML = `
+      <div class="run-complete-title">${passed ? `🎉 Run #${metrics.runCount} Complete — ${metrics.pct}% (Mastered!)` : `Run #${metrics.runCount} Complete — ${metrics.pct}%`}</div>
+      <div class="run-complete-sub">Tap "Start New 200-Trial Run" below to archive this block, restart cadence auto-fade, and carry a light bias from your weak spots.</div>
+    `;
+  } else {
+    callout.className = "run-complete-callout hidden";
+    callout.innerHTML = "";
+  }
 
   const cards = document.getElementById("stats-overview-cards");
   const accStr = metrics.pct !== null ? `${metrics.pct}%` : "—";
@@ -1382,7 +1671,7 @@ function renderStatsModal() {
   cards.innerHTML = `
     <div class="stat-card">
       <span class="stat-value">${metrics.n}/${GOAL_TRIALS}</span>
-      <span class="stat-label">Rolling Block</span>
+      <span class="stat-label">Run #${metrics.runCount} Block</span>
     </div>
     <div class="stat-card">
       <span class="stat-value${metrics.pct !== null && metrics.pct >= GOAL_ACCURACY ? " is-good" : ""}">${accStr}</span>
@@ -1403,45 +1692,118 @@ function renderStatsModal() {
       ? phase.desc
       : "Switch Cadence Mode to Auto-Fade in Settings to automatically fade cadences at trials 50 and 150.";
 
-  // Per-solfege breakdown (sorted weakest first)
+  // Top Confusion Pairs
+  const confGroup = document.getElementById("confusions-group");
+  const confList = document.getElementById("confusions-list");
+  const topConfusions = Object.entries(metrics.confusions || {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6);
+
+  if (topConfusions.length > 0) {
+    confGroup.classList.remove("hidden");
+    confList.innerHTML = "";
+    topConfusions.forEach(([pairKey, count]) => {
+      const [a, b] = pairKey.split("-").map(Number);
+      const pill = document.createElement("span");
+      pill.className = "confusion-pill";
+      pill.textContent = `${getSolfegeName(a)} ↔ ${getSolfegeName(b)} (${count}×)`;
+      confList.appendChild(pill);
+    });
+  } else {
+    confGroup.classList.add("hidden");
+    confList.innerHTML = "";
+  }
+
+  // Per-pitch accuracy & coverage breakdown (prefer signed offsetStats; fallback to legacy degreeStats)
   const list = document.getElementById("weak-spots-list");
   list.innerHTML = "";
 
-  const entries = Object.entries(metrics.degreeStats)
-    .map(([deg, st]) => ({
-      semitone: Number(deg),
-      name: getSolfegeName(Number(deg)),
-      correct: st.correct,
-      total: st.total,
+  const offsetEntries = Object.entries(metrics.offsetStats || {})
+    .map(([offKey, st]) => ({
+      label: formatOffsetLabel(Number(offKey), activeOffsets),
+      correct: st.correct || 0,
+      total: st.total || 0,
       pct: st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0
     }))
     .filter((e) => e.total > 0)
     .sort((a, b) => a.pct - b.pct || b.total - a.total);
 
-  if (entries.length === 0) {
-    list.innerHTML = `<div class="empty-stats-msg">Complete a few sequences in this stage to see your strongest and weakest solfege degrees.</div>`;
-    return;
+  const fallbackEntries = offsetEntries.length === 0
+    ? Object.entries(metrics.degreeStats || {})
+        .map(([deg, st]) => ({
+          label: getSolfegeName(Number(deg)),
+          correct: st.correct || 0,
+          total: st.total || 0,
+          pct: st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0
+        }))
+        .filter((e) => e.total > 0)
+        .sort((a, b) => a.pct - b.pct || b.total - a.total)
+    : [];
+
+  const rows = offsetEntries.length > 0 ? offsetEntries : fallbackEntries;
+
+  if (rows.length === 0) {
+    list.innerHTML = `<div class="empty-stats-msg">Complete a few sequences in this run to see per-pitch accuracy and coverage.</div>`;
+  } else {
+    rows.forEach((e) => {
+      const colorClass = e.pct < 70 ? "is-low" : e.pct < 85 ? "is-mid" : "is-high";
+      const row = document.createElement("div");
+      row.className = "weak-row";
+      row.innerHTML = `
+        <span class="weak-name">${e.label}</span>
+        <div class="weak-bar-track"><div class="weak-bar-fill ${colorClass}" style="width: ${e.pct}%"></div></div>
+        <span class="weak-pct">${e.pct}% (${e.correct}/${e.total})</span>
+      `;
+      list.appendChild(row);
+    });
   }
 
-  entries.forEach((e) => {
-    const colorClass = e.pct < 70 ? "is-low" : e.pct < 85 ? "is-mid" : "is-high";
-    const row = document.createElement("div");
-    row.className = "weak-row";
-    row.innerHTML = `
-      <span class="weak-name">${e.name}</span>
-      <div class="weak-bar-track"><div class="weak-bar-fill ${colorClass}" style="width: ${e.pct}%"></div></div>
-      <span class="weak-pct">${e.pct}% (${e.correct}/${e.total})</span>
-    `;
-    list.appendChild(row);
-  });
+  // Run History
+  const histGroup = document.getElementById("run-history-group");
+  const histList = document.getElementById("run-history-list");
+  if (metrics.history && metrics.history.length > 0) {
+    histGroup.classList.remove("hidden");
+    document.getElementById("best-run-hint").textContent =
+      metrics.bestRunPct !== null ? `Best: ${metrics.bestRunPct}%` : "";
+    histList.innerHTML = "";
+    metrics.history.forEach((run) => {
+      const row = document.createElement("div");
+      row.className = "run-history-row";
+      const passed = run.n >= GOAL_TRIALS && run.pct >= GOAL_ACCURACY;
+      row.innerHTML = `
+        <div class="run-history-left">
+          <span>Run #${run.run}</span>
+          <span class="run-history-date">${run.date || ""}</span>
+        </div>
+        <span class="run-history-score${passed ? " is-pass" : ""}">${run.correct}/${run.n} (${run.pct}%)${passed ? " ★" : ""}</span>
+      `;
+      histList.appendChild(row);
+    });
+  } else {
+    histGroup.classList.add("hidden");
+    histList.innerHTML = "";
+  }
+
+  // New Run & Clear Data buttons
+  const newRunBtn = document.getElementById("new-run-btn");
+  newRunBtn.disabled = metrics.n === 0;
+  newRunBtn.textContent = metrics.n >= GOAL_TRIALS
+    ? `↻ Archive Run #${metrics.runCount} & Start Run #${metrics.runCount + 1}`
+    : `↻ Start New 200-Trial Run`;
+
+  clearDataArmed = false;
+  document.getElementById("reset-stage-stats-btn").textContent = "Clear All Stage Data";
 }
 
 function openStatsModal() {
+  clearDataArmed = false;
   renderStatsModal();
   document.getElementById("stats-backdrop").classList.remove("hidden");
 }
 
 function closeStatsModal() {
+  clearDataArmed = false;
   document.getElementById("stats-backdrop").classList.add("hidden");
 }
 
@@ -1486,6 +1848,15 @@ function renderSettingsModal() {
   document.getElementById("key-mode-select").value = settings.keyMode;
   document.getElementById("fixed-key-select").value = settings.fixedKey;
   document.getElementById("fixed-key-wrap").classList.toggle("hidden", settings.keyMode !== "fixed");
+
+  // Sampling mode
+  document.getElementById("sampling-hint").textContent =
+    settings.samplingMode === "adaptive"
+      ? "Coverage + gentle [0.90×–1.12×]"
+      : "Strictly uniform random";
+  document.querySelectorAll("#sampling-mode-control .seg-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.samplingMode === settings.samplingMode);
+  });
 
   // Speed
   document.getElementById("speed-hint").textContent = SPEED_CONFIG[settings.speed].label;
@@ -1654,7 +2025,23 @@ function bindEvents() {
   document.getElementById("stats-backdrop").addEventListener("click", (e) => {
     if (e.target === e.currentTarget) closeStatsModal();
   });
+  document.getElementById("new-run-btn").addEventListener("click", () => {
+    startNewRun(settings.activeStageId);
+    closeStatsModal();
+    generateSequence({ forceModulate: true });
+    if (settings.autoPlay && isAudioReady) {
+      playSequence({ allowAutoCadence: true });
+    }
+  });
+
   document.getElementById("reset-stage-stats-btn").addEventListener("click", () => {
+    const btn = document.getElementById("reset-stage-stats-btn");
+    if (!clearDataArmed) {
+      clearDataArmed = true;
+      btn.textContent = "Tap again to clear all data";
+      return;
+    }
+    clearDataArmed = false;
     const id = settings.activeStageId;
     delete progressMap[id];
     saveProgress();
@@ -1705,6 +2092,15 @@ function bindEvents() {
     settingsDirtyForSequence = true;
     saveSettings();
     renderHeaderAndBanner();
+  });
+
+  // Sampling mode
+  document.querySelectorAll("#sampling-mode-control .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      settings.samplingMode = btn.dataset.samplingMode;
+      saveSettings();
+      renderSettingsModal();
+    });
   });
 
   // Speed
