@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Solfege Ear Trainer</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-title-row">
+          <h1>Solfege Trainer</h1>
+          <span id="audio-badge" class="badge badge-loading" aria-live="polite">Loading Piano…</span>
+        </div>
+        <button id="config-summary-btn" class="config-summary" type="button" title="Open settings">
+          <span id="config-summary-text">2 notes · Above do · Key every 5</span>
+          <span class="summary-chevron" aria-hidden="true">▾</span>
+        </button>
+      </div>
+
+      <div class="header-actions">
+        <button id="open-stages-btn" class="icon-btn" type="button" aria-label="Training stages" title="13-Stage Progression">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16"></path>
+            <path d="M4 12h16"></path>
+            <path d="M4 18h10"></path>
+            <circle cx="19" cy="18" r="2"></circle>
+          </svg>
+        </button>
+        <button id="open-stats-btn" class="icon-btn" type="button" aria-label="Progress and weak spots" title="Stats & Weak Spots">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+        </button>
+        <button id="open-settings-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Stage Progress Strip -->
+    <button id="stage-banner-btn" class="stage-banner" type="button" title="Switch training stage">
+      <div class="stage-banner-top">
+        <div class="stage-banner-left">
+          <span id="stage-tag" class="stage-tag">Stage 1</span>
+          <span id="stage-name" class="stage-name">2-Note Major Scale</span>
+        </div>
+        <div class="stage-banner-right">
+          <span id="stage-mastered-pill" class="mastered-pill hidden">★ Mastered</span>
+          <span id="stage-progress-text" class="stage-progress-text">0/200</span>
+        </div>
+      </div>
+      <div class="progress-track" aria-hidden="true">
+        <div id="stage-progress-fill" class="progress-fill" style="width: 0%"></div>
+      </div>
+    </button>
+
+    <!-- Main Practice Surface -->
+    <main class="main-content">
+      <!-- Primary Playback Row -->
+      <section class="playback-bar" aria-label="Sequence playback">
+        <button id="play-sequence-btn" class="btn btn-primary play-seq-btn" type="button" disabled>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
+          <span>Play Sequence</span>
+        </button>
+        <button id="play-cadence-btn" class="btn btn-secondary cadence-btn" type="button" disabled title="Play I–IV–V–I cadence in current key">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V5l12-2v13"></path>
+            <circle cx="6" cy="18" r="3"></circle>
+            <circle cx="18" cy="16" r="3"></circle>
+          </svg>
+          <span>Cadence</span>
+        </button>
+        <button id="refresh-btn" class="btn btn-secondary refresh-btn" type="button" disabled title="Generate a new sequence">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span>New</span>
+        </button>
+      </section>
+
+      <!-- Individual Note Cards (Note 1 .. Note N) -->
+      <section class="notes-section" aria-label="Sequence notes">
+        <div class="section-meta">
+          <span id="instruction-text" class="instruction-text">Tap Note buttons to listen individually.</span>
+          <span id="key-meta-pill" class="key-reveal" aria-live="polite"></span>
+        </div>
+        <div id="notes-grid" class="notes-grid" data-count="3"></div>
+      </section>
+
+      <!-- Feedback Banner (shown after Confirm) -->
+      <section id="feedback-banner" class="feedback-banner hidden" aria-live="polite"></section>
+
+      <!-- Solfege Input Section -->
+      <section id="input-section" class="input-section" aria-label="Solfege answer input">
+        <div class="input-header">
+          <span id="active-slot-label" class="active-slot-label">Select solfege for <strong>Note 2</strong></span>
+          <button id="clear-answers-btn" class="text-btn" type="button">Clear</button>
+        </div>
+        <div id="solfege-grid" class="solfege-grid" role="group" aria-label="Solfege choices"></div>
+      </section>
+
+      <!-- Bottom Action Bar -->
+      <section class="action-bar">
+        <button id="confirm-btn" class="btn btn-confirm" type="button" disabled>
+          Confirm Answer
+        </button>
+      </section>
+    </main>
+  </div>
+
+  <!-- 13-Stage Progression Sheet -->
+  <div id="stages-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stages-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="stages-title">13-Stage Progression</h2>
+          <p class="modal-subtitle">Goal: ≥ 85% accuracy over rolling n = 200 trials</p>
+        </div>
+        <button id="close-stages-btn" class="icon-btn" type="button" aria-label="Close stages">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div id="stages-list-body" class="modal-body stages-list-body"></div>
+    </div>
+  </div>
+
+  <!-- Stats & Weak Spots Sheet -->
+  <div id="stats-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="stats-title">Progress & Weak Spots</h2>
+          <p id="stats-stage-subtitle" class="modal-subtitle">Stage 1 · 2-Note Major Scale</p>
+        </div>
+        <button id="close-stats-btn" class="icon-btn" type="button" aria-label="Close stats">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="stats-overview-cards" class="stats-overview-cards"></div>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Cadence Auto-Fade Phase</span>
+            <span id="cadence-phase-pill" class="setting-hint">Acquisition (1–50)</span>
+          </div>
+          <p id="cadence-phase-desc" class="info-note"></p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Solfege Accuracy Breakdown</span>
+            <span class="setting-hint">Weakest first</span>
+          </div>
+          <div id="weak-spots-list" class="weak-spots-list"></div>
+        </div>
+
+        <div class="setting-footer-actions">
+          <button id="reset-stage-stats-btn" class="btn btn-danger-ghost" type="button">Reset Stage Progress</button>
+          <button id="done-stats-btn" class="btn btn-primary" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal / Sheet -->
+  <div id="settings-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="settings-title">Practice Settings</h2>
+          <p id="settings-mode-note" class="modal-subtitle">Editing note pool switches to Custom Mode</p>
+        </div>
+        <button id="close-settings-btn" class="icon-btn" type="button" aria-label="Close settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Cadence Settings -->
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title">Cadence Mode</label>
+            <span id="cadence-hint" class="setting-hint">Auto-fade</span>
+          </div>
+          <div id="cadence-freq-control" class="segmented-control cols-4" role="radiogroup" aria-label="Cadence frequency">
+            <button type="button" class="seg-btn" data-cadence-freq="auto">Auto-Fade</button>
+            <button type="button" class="seg-btn" data-cadence-freq="every">Every Q</button>
+            <button type="button" class="seg-btn" data-cadence-freq="keychange">Key Chg</button>
+            <button type="button" class="seg-btn" data-cadence-freq="manual">Off</button>
+          </div>
+          <div id="cadence-type-wrap" class="sub-control-row">
+            <span class="sub-label">Chord style</span>
+            <div id="cadence-type-control" class="segmented-control cols-2 compact-seg" role="radiogroup" aria-label="Cadence type">
+              <button type="button" class="seg-btn" data-cadence-type="full">I–IV–V–I</button>
+              <button type="button" class="seg-btn" data-cadence-type="tonic">Tonic I</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Key Modulation -->
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title" for="key-mode-select">Key Modulation</label>
+            <span class="setting-hint">Distant jumps (±3, ±4, ±6)</span>
+          </div>
+          <select id="key-mode-select" class="select-input">
+            <option value="every5">Change key every 5 trials (Recommended)</option>
+            <option value="every10">Change key every 10 trials</option>
+            <option value="every1">Change key every trial (Hard / Mastery)</option>
+            <option value="fixed">Fixed key</option>
+          </select>
+          <div id="fixed-key-wrap" class="hidden">
+            <select id="fixed-key-select" class="select-input">
+              <option value="0">C</option>
+              <option value="1">C♯ / D♭</option>
+              <option value="2">D</option>
+              <option value="3">E♭</option>
+              <option value="4">E</option>
+              <option value="5">F</option>
+              <option value="6">F♯ / G♭</option>
+              <option value="7">G</option>
+              <option value="8">A♭</option>
+              <option value="9">A</option>
+              <option value="10">B♭</option>
+              <option value="11">B</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Playback Speed -->
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title">Playback Speed</label>
+            <span id="speed-hint" class="setting-hint">Medium</span>
+          </div>
+          <div id="speed-control" class="segmented-control cols-3" role="radiogroup" aria-label="Playback speed">
+            <button type="button" class="seg-btn" data-speed="slow">Slow</button>
+            <button type="button" class="seg-btn" data-speed="medium">Medium</button>
+            <button type="button" class="seg-btn" data-speed="fast">Fast</button>
+          </div>
+        </div>
+
+        <!-- Keypad Style & Layout -->
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title">Solfege Keypad</label>
+          </div>
+          <div id="keypad-style-control" class="segmented-control cols-2" role="radiogroup" aria-label="Keypad style">
+            <button type="button" class="seg-btn" data-keypad-style="piano">Piano Layout</button>
+            <button type="button" class="seg-btn" data-keypad-style="grid">4×3 Grid</button>
+          </div>
+          <div id="keypad-mode-control" class="segmented-control cols-3" role="radiogroup" aria-label="Keypad layout">
+            <button type="button" class="seg-btn" data-keypad-mode="allowed">Allowed Only</button>
+            <button type="button" class="seg-btn" data-keypad-mode="stable">Stable 12</button>
+            <button type="button" class="seg-btn" data-keypad-mode="all">All 12 Active</button>
+          </div>
+        </div>
+
+        <hr class="modal-divider" />
+
+        <!-- Custom Pool & Sequence Length -->
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title">Sequence Length</label>
+            <span class="setting-hint">Always starts on do (G2–G5)</span>
+          </div>
+          <div id="length-control" class="segmented-control cols-3" role="radiogroup" aria-label="Number of notes">
+            <button type="button" class="seg-btn" data-length="2">2 Notes</button>
+            <button type="button" class="seg-btn" data-length="3">3 Notes</button>
+            <button type="button" class="seg-btn" data-length="4">4 Notes</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title">Register Range (Relative to do)</label>
+          </div>
+          <div id="register-control" class="segmented-control cols-3" role="radiogroup" aria-label="Register range">
+            <button type="button" class="seg-btn" data-register="above">Above do</button>
+            <button type="button" class="seg-btn" data-register="plagal">Low so–↑do</button>
+            <button type="button" class="seg-btn" data-register="both">±1 Octave</button>
+          </div>
+        </div>
+
+        <!-- Allowed Notes -->
+        <div class="setting-group">
+          <div class="setting-header">
+            <label class="setting-title">Allowed Notes (Notes 2–N)</label>
+            <span id="allowed-count-hint" class="setting-hint">7 degrees</span>
+          </div>
+          <div class="preset-row" id="preset-row">
+            <button type="button" class="preset-chip" data-preset="major">Major</button>
+            <button type="button" class="preset-chip" data-preset="triad">Maj Triad</button>
+            <button type="button" class="preset-chip" data-preset="majPent">Maj Pent</button>
+            <button type="button" class="preset-chip" data-preset="minor">Minor</button>
+            <button type="button" class="preset-chip" data-preset="borrowed">Major+♭3♭6♭7</button>
+            <button type="button" class="preset-chip" data-preset="chromatic">All 12</button>
+          </div>
+          <div id="allowed-notes-grid" class="allowed-notes-grid"></div>
+
+          <!-- Fine-tune exact signed offsets (-12 to +12) -->
+          <details id="offset-details" class="offset-details">
+            <summary class="offset-summary">Fine-tune exact lower vs. upper octave pitches</summary>
+            <div class="offset-subgroups">
+              <div class="offset-sublabel">Below do (−12 to −1)</div>
+              <div id="lower-offsets-grid" class="offsets-mini-grid"></div>
+              <div class="offset-sublabel">Unison & Above do (0 to +12)</div>
+              <div id="upper-offsets-grid" class="offsets-mini-grid"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Extra Toggles -->
+        <div class="setting-group">
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">Allow immediate pitch repeats</span>
+              <span class="toggle-sub">Permit two identical consecutive pitches in a row</span>
+            </div>
+            <input type="checkbox" id="toggle-allow-repeats" />
+          </label>
+
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">Auto-play on new sequence</span>
+              <span class="toggle-sub">Play cadence (if due) and sequence when tapping New</span>
+            </div>
+            <input type="checkbox" id="toggle-autoplay" checked />
+          </label>
+        </div>
+
+        <div class="setting-footer-actions">
+          <button id="switch-stage-from-settings-btn" class="btn btn-ghost" type="button">13 Stages…</button>
+          <button id="apply-settings-btn" class="btn btn-primary" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
