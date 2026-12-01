@@ -7,6 +7,7 @@
   <title>Song Pitch Scorer</title>
   <link rel="stylesheet" href="style.css" />
   <script src="../shared/pitch-engine.js"></script>
+  <script src="../shared/studio-state.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -14,6 +15,7 @@
     <header class="app-header">
       <div class="brand">
         <div class="brand-title-row">
+          <a href="../studio/" class="hub-home-btn" title="Back to Studio Hub" aria-label="Studio Hub">⌂</a>
           <h1>Song Pitch Scorer</h1>
           <span class="badge badge-info">100% Local Audio</span>
         </div>
@@ -168,7 +170,10 @@
         <div class="card">
           <div class="card-header-row">
             <div>
-              <div class="card-title">Pitch Scorecard</div>
+              <div class="card-title-row">
+                <span class="card-title">Pitch Scorecard</span>
+                <span id="pb-delta-badge" class="pb-badge hidden">+0% NEW PB!</span>
+              </div>
               <div id="score-meta-line" class="card-sub">Tolerance ±25¢ · Timing ±120ms · Vibrato smoothed</div>
             </div>
             <button id="save-take-btn" class="btn btn-primary btn-xs" type="button">★ Save Take</button>
@@ -191,6 +196,15 @@
               <span id="kpi-bias" class="kpi-value">—</span>
               <span class="kpi-label">Sharp / Flat Bias</span>
             </div>
+          </div>
+
+          <!-- Full-Song Phrase Heat-Map Bar (All-Time Best Per Phrase) -->
+          <div id="heatmap-wrap" class="heatmap-wrap hidden">
+            <div class="heatmap-header">
+              <span class="heatmap-title">Song Phrase Heat-Map (All-Time Best)</span>
+              <span id="heatmap-summary" class="heatmap-summary">0/0 Green</span>
+            </div>
+            <div id="phrase-heatmap" class="phrase-heatmap" role="group" aria-label="Phrase mastery heat map"></div>
           </div>
         </div>
 
@@ -244,18 +258,30 @@
     </main>
   </div>
 
-  <!-- Take History Modal -->
+  <!-- Take History & 8-Step Song Campaign Modal -->
   <div id="history-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="history-title">
     <div class="modal-sheet">
       <div class="modal-header">
         <div>
-          <h2 id="history-title">Saved Take History</h2>
-          <p class="modal-subtitle">Track pitch accuracy across takes</p>
+          <h2 id="history-title">Song Campaign & Take History</h2>
+          <p class="modal-subtitle">Risk It All 8-step milestones + saved takes</p>
         </div>
         <button id="close-history-btn" class="icon-btn" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
-        <div id="history-list" class="history-list"></div>
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">8-Step Song Campaign</span>
+            <span id="campaign-progress-hint" class="setting-hint">0/8 cleared</span>
+          </div>
+          <div id="campaign-list" class="campaign-list"></div>
+        </div>
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Saved Takes</span>
+          </div>
+          <div id="history-list" class="history-list"></div>
+        </div>
         <div class="modal-footer-row">
           <button id="clear-history-btn" class="btn btn-danger-ghost btn-sm" type="button">Clear History</button>
           <button id="done-history-btn" class="btn btn-primary btn-sm" type="button">Done</button>

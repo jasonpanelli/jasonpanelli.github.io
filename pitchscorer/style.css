@@ -88,6 +88,136 @@ button {
   letter-spacing: -0.02em;
 }
 
+.hub-home-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.hub-home-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pb-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+/* Full-Song Phrase Heat-Map */
+.heatmap-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.heatmap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.heatmap-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.heatmap-summary {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #34d399;
+}
+
+.phrase-heatmap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hm-tile {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, box-shadow 0.14s ease;
+}
+
+.hm-tile:active { transform: scale(0.94); }
+.hm-tile.is-selected { box-shadow: 0 0 0 2px #38bdf8; }
+.hm-tile.tier-bad { background: var(--error-soft); border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
+.hm-tile.tier-mid { background: var(--warning-soft); border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+.hm-tile.tier-good { background: var(--success-soft); border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
+.hm-tile.tier-gold {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(245, 158, 11, 0.18));
+  border-color: rgba(251, 191, 36, 0.85);
+  color: #fef08a;
+}
+
+/* 8-Step Song Campaign Checklist */
+.campaign-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.campaign-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.campaign-item.is-done {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.08);
+  color: #a7f3d0;
+}
+
+.campaign-item input {
+  width: 18px;
+  height: 18px;
+  accent-color: #10b981;
+  flex-shrink: 0;
+}
+
 .brand-sub {
   font-size: 0.76rem;
   color: var(--text-muted);

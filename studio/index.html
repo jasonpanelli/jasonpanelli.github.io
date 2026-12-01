@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Music Studio Hub</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="../shared/studio-state.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="hub-header">
+      <div class="hub-brand">
+        <h1>Studio Hub</h1>
+        <span id="hub-subtitle" class="hub-sub">Ear · Voice · Song</span>
+      </div>
+      <div class="streak-cluster">
+        <div id="streak-pill" class="streak-pill" title="Active practice streak">
+          <span class="flame" aria-hidden="true">🔥</span>
+          <span id="streak-count">0</span>
+        </div>
+        <div id="freeze-pill" class="freeze-pill hidden" title="Auto streak freeze shield earned">
+          <span aria-hidden="true">🛡️</span>
+          <span id="freeze-count">0</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="hub-main">
+      <!-- HERO: Living Concert Stage + Animated Studio Singer Mascot -->
+      <section class="stage-card" id="stage-card" aria-label="Living concert stage">
+        <div class="stage-top-meta">
+          <span id="stage-mood-badge" class="stage-pill">Soundcheck</span>
+          <span id="stage-levels-text" class="stage-levels-text">Lights Lv.0 · Aura Lv.0 · Crowd Lv.0</span>
+        </div>
+
+        <div class="stage-canvas-box" id="mascot-stage-btn" role="button" tabindex="0" title="Tap your studio buddy!">
+          <svg id="concert-stage-svg" viewBox="0 0 360 190" width="360" height="190" aria-label="Animated studio singer mascot on concert stage">
+            <defs>
+              <linearGradient id="stageBg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0a1226" />
+                <stop offset="68%" stop-color="#111c36" />
+                <stop offset="100%" stop-color="#090f1e" />
+              </linearGradient>
+              <linearGradient id="beamCyan" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.42" />
+                <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+              </linearGradient>
+              <linearGradient id="beamPurple" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#c084fc" stop-opacity="0.38" />
+                <stop offset="100%" stop-color="#c084fc" stop-opacity="0" />
+              </linearGradient>
+              <linearGradient id="beamGold" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.45" />
+                <stop offset="100%" stop-color="#fbbf24" stop-opacity="0" />
+              </linearGradient>
+              <radialGradient id="floorGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+                <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+
+            <!-- Background -->
+            <rect width="360" height="190" rx="14" fill="url(#stageBg)" />
+
+            <!-- Top Lighting Truss (scales with Ear Training Level) -->
+            <g id="layer-truss">
+              <rect x="20" y="10" width="320" height="6" rx="3" fill="#1e293b" stroke="#334155" stroke-width="1" />
+              <!-- Lamp cans -->
+              <rect x="64" y="15" width="14" height="9" rx="2" fill="#334155" />
+              <rect x="128" y="15" width="14" height="9" rx="2" fill="#334155" />
+              <rect x="218" y="15" width="14" height="9" rx="2" fill="#334155" />
+              <rect x="282" y="15" width="14" height="9" rx="2" fill="#334155" />
+            </g>
+
+            <!-- Dynamic Spotlight Beams (Ear Level 1..4) -->
+            <g id="layer-lights">
+              <polygon class="light-beam beam-1" points="135,24 85,155 185,155" fill="url(#beamCyan)" />
+              <polygon class="light-beam beam-2" points="225,24 175,155 275,155" fill="url(#beamPurple)" />
+              <polygon class="light-beam beam-3" points="71,24 15,155 130,155" fill="url(#beamCyan)" />
+              <polygon class="light-beam beam-4" points="289,24 230,155 345,155" fill="url(#beamGold)" />
+              <polygon class="light-beam beam-star" points="180,22 115,160 245,160" fill="url(#beamGold)" />
+            </g>
+
+            <!-- Stage Floor & Synth Monitor -->
+            <ellipse cx="180" cy="152" rx="145" ry="22" fill="#162238" stroke="#243554" stroke-width="1.5" />
+            <ellipse cx="180" cy="150" rx="85" ry="13" fill="url(#floorGlow)" />
+
+            <!-- Rear Equalizer / Vocal Aura (scales with Vocal Lab Level) -->
+            <g id="layer-vocal-aura">
+              <g class="eq-bars" opacity="0.75">
+                <rect class="eq-bar b1" x="108" y="102" width="6" height="30" rx="3" fill="#38bdf8" />
+                <rect class="eq-bar b2" x="119" y="88" width="6" height="44" rx="3" fill="#34d399" />
+                <rect class="eq-bar b3" x="130" y="96" width="6" height="36" rx="3" fill="#38bdf8" />
+                <rect class="eq-bar b4" x="224" y="96" width="6" height="36" rx="3" fill="#38bdf8" />
+                <rect class="eq-bar b5" x="235" y="86" width="6" height="46" rx="3" fill="#34d399" />
+                <rect class="eq-bar b6" x="246" y="102" width="6" height="30" rx="3" fill="#38bdf8" />
+              </g>
+              <circle class="aura-ring r1" cx="180" cy="100" r="44" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 5" />
+              <circle class="aura-ring r2" cx="180" cy="100" r="56" fill="none" stroke="#c084fc" stroke-width="1.2" stroke-dasharray="3 7" />
+            </g>
+
+            <!-- Cute Animated Studio Singer Mascot -->
+            <g id="mascot-group" class="mascot-group">
+              <!-- Ground shadow -->
+              <ellipse cx="180" cy="150" rx="28" ry="6" fill="rgba(2,6,23,0.55)" />
+
+              <!-- Legs / sneakers -->
+              <rect x="166" y="133" width="10" height="14" rx="5" fill="#1e293b" />
+              <rect x="184" y="133" width="10" height="14" rx="5" fill="#1e293b" />
+              <rect x="163" y="143" width="14" height="6" rx="3" fill="#38bdf8" />
+              <rect x="183" y="143" width="14" height="6" rx="3" fill="#38bdf8" />
+
+              <!-- Hoodie Torso -->
+              <rect x="157" y="103" width="46" height="35" rx="14" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5" />
+              <!-- Hoodie front pocket & emblem -->
+              <rect x="167" y="121" width="26" height="12" rx="6" fill="#0369a1" />
+              <text x="180" y="116" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="800">♪</text>
+
+              <!-- Arms -->
+              <path d="M158 112 Q146 122 153 130" fill="none" stroke="#0284c7" stroke-width="9" stroke-linecap="round" />
+              <path d="M202 112 Q216 116 211 103" fill="none" stroke="#0284c7" stroke-width="9" stroke-linecap="round" />
+              <circle cx="153" cy="130" r="4.5" fill="#fde68a" />
+              <circle cx="211" cy="103" r="4.5" fill="#fde68a" />
+
+              <!-- Head -->
+              <rect x="155" y="61" width="50" height="45" rx="20" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.2" />
+              <!-- Hair tuft -->
+              <path d="M162 63 Q175 50 189 60 Q198 55 202 66 Q180 62 162 63 Z" fill="#1e293b" />
+
+              <!-- Studio Headphones -->
+              <path d="M152 82 C152 50, 208 50, 208 82" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" />
+              <rect x="147" y="74" width="9" height="19" rx="4.5" fill="#0f172a" stroke="#38bdf8" stroke-width="2" />
+              <rect x="204" y="74" width="9" height="19" rx="4.5" fill="#0f172a" stroke="#38bdf8" stroke-width="2" />
+
+              <!-- Face: Eyes (blinking) & Rosy Cheeks -->
+              <g class="mascot-eyes">
+                <circle cx="170" cy="82" r="3.4" fill="#0f172a" />
+                <circle cx="190" cy="82" r="3.4" fill="#0f172a" />
+                <circle cx="171.2" cy="80.8" r="1.1" fill="#ffffff" />
+                <circle cx="191.2" cy="80.8" r="1.1" fill="#ffffff" />
+              </g>
+              <ellipse cx="163" cy="88" rx="4" ry="2.2" fill="#fda4af" opacity="0.65" />
+              <ellipse cx="197" cy="88" rx="4" ry="2.2" fill="#fda4af" opacity="0.65" />
+
+              <!-- Star Shades (unlocked when 3 daily rings closed or high streak!) -->
+              <g id="mascot-shades" class="hidden">
+                <rect x="160" y="76" width="17" height="11" rx="3" fill="#090f1d" stroke="#fbbf24" stroke-width="1.6" />
+                <rect x="183" y="76" width="17" height="11" rx="3" fill="#090f1d" stroke="#fbbf24" stroke-width="1.6" />
+                <line x1="177" y1="81" x2="183" y2="81" stroke="#fbbf24" stroke-width="1.8" />
+              </g>
+
+              <!-- Expressive Mouth (chill smile vs singing open mouth) -->
+              <path id="mouth-chill" d="M174 93 Q180 98 186 93" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" />
+              <ellipse id="mouth-sing" class="hidden" cx="180" cy="94" rx="5.5" ry="4.5" fill="#e11d48" stroke="#0f172a" stroke-width="1.6" />
+
+              <!-- Retro Studio Microphone & Stand -->
+              <g class="mic-rig">
+                <line x1="215" y1="95" x2="215" y2="152" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" />
+                <ellipse cx="215" cy="152" rx="9" ry="2.5" fill="#475569" />
+                <rect x="209" y="83" width="12" height="15" rx="6" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1.2" />
+                <line x1="211" y1="88" x2="219" y2="88" stroke="#475569" stroke-width="1" />
+                <line x1="211" y1="92" x2="219" y2="92" stroke="#475569" stroke-width="1" />
+              </g>
+            </g>
+
+            <!-- Floating Music Notes -->
+            <g id="layer-notes" class="floating-notes">
+              <text class="fnote n1" x="228" y="76" fill="#7dd3fc" font-size="14" font-weight="800">♪</text>
+              <text class="fnote n2" x="130" y="72" fill="#34d399" font-size="13" font-weight="800">♫</text>
+              <text class="fnote n3" x="245" y="58" fill="#fbbf24" font-size="12" font-weight="800">♪</text>
+            </g>
+
+            <!-- Front-Row Venue Crowd Silhouettes (fills with Song Pitch Scorer progress) -->
+            <g id="layer-crowd">
+              <!-- Crowd wave 1 -->
+              <g class="crowd-wave w1">
+                <circle cx="52" cy="176" r="10" fill="#0f172a" />
+                <ellipse cx="52" cy="192" rx="16" ry="12" fill="#0f172a" />
+                <circle cx="308" cy="176" r="10" fill="#0f172a" />
+                <ellipse cx="308" cy="192" rx="16" ry="12" fill="#0f172a" />
+              </g>
+              <!-- Crowd wave 2 -->
+              <g class="crowd-wave w2">
+                <circle cx="94" cy="178" r="10" fill="#131e36" />
+                <ellipse cx="94" cy="194" rx="16" ry="12" fill="#131e36" />
+                <circle cx="266" cy="178" r="10" fill="#131e36" />
+                <ellipse cx="266" cy="194" rx="16" ry="12" fill="#131e36" />
+              </g>
+              <!-- Crowd wave 3 -->
+              <g class="crowd-wave w3">
+                <circle cx="138" cy="180" r="10" fill="#0d1527" />
+                <ellipse cx="138" cy="195" rx="16" ry="12" fill="#0d1527" />
+                <circle cx="222" cy="180" r="10" fill="#0d1527" />
+                <ellipse cx="222" cy="195" rx="16" ry="12" fill="#0d1527" />
+              </g>
+              <!-- Crowd wave 4 (sold-out glowsticks!) -->
+              <g class="crowd-wave w4">
+                <circle cx="180" cy="181" r="10" fill="#0b1222" />
+                <ellipse cx="180" cy="196" rx="16" ry="12" fill="#0b1222" />
+                <line x1="65" y1="162" x2="69" y2="174" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+                <line x1="295" y1="162" x2="291" y2="174" stroke="#c084fc" stroke-width="2.5" stroke-linecap="round" />
+                <line x1="112" y1="164" x2="115" y2="175" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" />
+                <line x1="248" y1="164" x2="245" y2="175" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round" />
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <div id="mascot-quote" class="mascot-quote">“Mic check! Close one ring to warm up the stage.”</div>
+      </section>
+
+      <!-- 3 DAILY RINGS + FLEXIBLE WEEKLY RHYTHM -->
+      <section class="card">
+        <div class="card-header-row">
+          <div>
+            <div class="card-title">Today's 3 Studio Rings</div>
+            <div id="rings-sub" class="card-sub">0/3 rings closed today</div>
+          </div>
+          <span id="week-goal-badge" class="week-badge">0/5 days this week</span>
+        </div>
+
+        <div class="rings-row">
+          <a href="../solfege/" class="ring-tile" id="ring-ear-link">
+            <svg class="ring-svg" viewBox="0 0 64 64" width="64" height="64">
+              <circle class="ring-bg" cx="32" cy="32" r="26" />
+              <circle id="ring-ear-arc" class="ring-arc arc-ear" cx="32" cy="32" r="26" />
+            </svg>
+            <div class="ring-center-val" id="ring-ear-val">0/25</div>
+            <div class="ring-label">🎧 Ear</div>
+          </a>
+
+          <a href="../vocaltrainer/" class="ring-tile" id="ring-voice-link">
+            <svg class="ring-svg" viewBox="0 0 64 64" width="64" height="64">
+              <circle class="ring-bg" cx="32" cy="32" r="26" />
+              <circle id="ring-voice-arc" class="ring-arc arc-voice" cx="32" cy="32" r="26" />
+            </svg>
+            <div class="ring-center-val" id="ring-voice-val">0/3</div>
+            <div class="ring-label">🎤 Voice</div>
+          </a>
+
+          <a href="../pitchscorer/" class="ring-tile" id="ring-song-link">
+            <svg class="ring-svg" viewBox="0 0 64 64" width="64" height="64">
+              <circle class="ring-bg" cx="32" cy="32" r="26" />
+              <circle id="ring-song-arc" class="ring-arc arc-song" cx="32" cy="32" r="26" />
+            </svg>
+            <div class="ring-center-val" id="ring-song-val">0/1</div>
+            <div class="ring-label">🎵 Song</div>
+          </a>
+        </div>
+
+        <!-- M T W T F S S flexible weekly strip -->
+        <div id="week-strip" class="week-strip" aria-label="Weekly practice rhythm"></div>
+      </section>
+
+      <!-- 1-TAP NEXT FINISH LINE (Goal-Gradient Mission) -->
+      <a id="mission-card" href="../solfege/" class="mission-card">
+        <div class="mission-left">
+          <span class="mission-kicker">🎯 Next Finish Line</span>
+          <strong id="mission-title">Start Stage 1: 2-Note Major Scale</strong>
+          <span id="mission-sub" class="mission-sub">Tap to jump right in</span>
+        </div>
+        <span class="mission-arrow" aria-hidden="true">→</span>
+      </a>
+
+      <!-- 3 TRAINER LAUNCH CARDS -->
+      <section class="launchers-stack" aria-label="Training apps">
+        <a href="../solfege/" class="launcher-card">
+          <div class="lc-icon lc-ear">🎧</div>
+          <div class="lc-body">
+            <div class="lc-title-row">
+              <strong>Solfege Ear Trainer</strong>
+              <span id="lc-ear-pill" class="lc-pill">0/13 Stages</span>
+            </div>
+            <div id="lc-ear-sub" class="lc-sub">Best combo: 0× · Nemesis cleared: 0</div>
+          </div>
+          <span class="lc-chev" aria-hidden="true">›</span>
+        </a>
+
+        <a href="../vocaltrainer/" class="launcher-card">
+          <div class="lc-icon lc-voice">🎤</div>
+          <div class="lc-body">
+            <div class="lc-title-row">
+              <strong>Vocal Training Lab</strong>
+              <span id="lc-voice-pill" class="lc-pill">0/69 Keys</span>
+            </div>
+            <div id="lc-voice-sub" class="lc-sub">Gold keys: 0 · Zero-Drift locks: 0</div>
+          </div>
+          <span class="lc-chev" aria-hidden="true">›</span>
+        </a>
+
+        <a href="../pitchscorer/" class="launcher-card">
+          <div class="lc-icon lc-song">🎵</div>
+          <div class="lc-body">
+            <div class="lc-title-row">
+              <strong id="lc-song-name">Song Pitch Scorer</strong>
+              <span id="lc-song-pill" class="lc-pill">0/8 Campaign</span>
+            </div>
+            <div id="lc-song-sub" class="lc-sub">Score Risk It All phrases & flip them Gold</div>
+          </div>
+          <span class="lc-chev" aria-hidden="true">›</span>
+        </a>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

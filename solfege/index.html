@@ -7,6 +7,7 @@
   <title>Solfege Ear Trainer</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <script src="../shared/studio-state.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -14,6 +15,7 @@
     <header class="app-header">
       <div class="brand">
         <div class="brand-title-row">
+          <a href="../studio/" class="hub-home-btn" title="Back to Studio Hub" aria-label="Studio Hub">⌂</a>
           <h1>Solfege Trainer</h1>
           <span id="audio-badge" class="badge badge-loading" aria-live="polite">Loading Piano…</span>
         </div>
@@ -64,6 +66,17 @@
         <div id="stage-progress-fill" class="progress-fill" style="width: 0%"></div>
       </div>
     </button>
+
+    <!-- Silent Arcade Strip (Combo + Nemesis Bounty + 3-Heart Survival) -->
+    <div class="arcade-strip" id="arcade-strip">
+      <div class="arcade-left">
+        <span id="combo-pill" class="arcade-pill combo-pill hidden">🔥 0×</span>
+        <span id="nemesis-pill" class="arcade-pill nemesis-pill hidden" title="Get 5 right on your top confusion pair to clear bounty">🎯 Nemesis</span>
+      </div>
+      <button id="survival-toggle-btn" class="arcade-pill survival-btn" type="button" title="Toggle 3-Heart Survival Arcade Mode">
+        ❤️ Survival
+      </button>
+    </div>
 
     <!-- Main Practice Surface -->
     <main class="main-content">

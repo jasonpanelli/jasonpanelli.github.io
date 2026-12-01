@@ -31,6 +31,7 @@
   let userStartOffsetSec = 0; // Non-zero when recording a loop section starting at t > 0
 
   let currentScore = null;
+  let lastStudioRes = null;     // { fullDelta, improvedPhrases, phraseMap }
   let selectedPhraseIdx = null; // null = full take, or index into currentScore.phrases
   let phraseSort = "time";      // "time" | "worst"
 
@@ -307,7 +308,7 @@
   }
 
   // --- Scoring ---
-  function runScoring() {
+  function runScoring({ recordStudio = true } = {}) {
     if (!refPoints || !userPoints) return;
 
     // Slice reference points to the active window if this was a live loop recording
@@ -330,6 +331,17 @@
       return;
     }
 
+    if (recordStudio && window.StudioState) {
+      lastStudioRes = window.StudioState.recordSongScore({
+        songName: refName || "Risk It All",
+        fullPct: currentScore.inTunePct,
+        phrases: currentScore.phrases,
+        bridgeLow: settings.bridgeLow,
+        bridgeHigh: settings.bridgeHigh,
+        isFullTake: userStartOffsetSec === 0
+      });
+    }
+
     showError("");
     document.getElementById("results-section").classList.remove("hidden");
     renderScorecard();
@@ -341,6 +353,19 @@
 
     document.getElementById("score-meta-line").textContent =
       `Tolerance ±${settings.inTuneCents}¢ · Timing ±${settings.timingMs}ms · ${settings.octaveFolded ? "Octave-folded" : "Exact octave"} · ${settings.vibratoSmooth ? "Vibrato smoothed" : "Raw"}`;
+
+    // Show +X% NEW PB! badge when beating previous best
+    const pbBadge = document.getElementById("pb-delta-badge");
+    if (lastStudioRes && lastStudioRes.fullDelta && lastStudioRes.fullDelta > 0) {
+      pbBadge.textContent = `+${lastStudioRes.fullDelta}% NEW PB!`;
+      pbBadge.classList.remove("hidden");
+    } else if (lastStudioRes && lastStudioRes.improvedPhrases && lastStudioRes.improvedPhrases.length > 0) {
+      const bestImp = lastStudioRes.improvedPhrases.sort((a, b) => b.delta - a.delta)[0];
+      pbBadge.textContent = `Phrase ${bestImp.index} +${bestImp.delta}% PB!`;
+      pbBadge.classList.remove("hidden");
+    } else {
+      pbBadge.classList.add("hidden");
+    }
 
     const inTuneEl = document.getElementById("kpi-intune");
     inTuneEl.textContent = `${s.inTunePct}%`;
@@ -360,8 +385,49 @@
       biasEl.className = `kpi-value ${Math.abs(s.medianBias) <= 15 ? "is-mid" : "is-bad"}`;
     }
 
+    renderHeatmap();
     renderPhrasesList();
     renderOverlayCanvas();
+  }
+
+  function renderHeatmap() {
+    const wrap = document.getElementById("heatmap-wrap");
+    const container = document.getElementById("phrase-heatmap");
+    const summaryEl = document.getElementById("heatmap-summary");
+    if (!currentScore || currentScore.phrases.length === 0) {
+      wrap.classList.add("hidden");
+      return;
+    }
+
+    const savedMap = window.StudioState ? window.StudioState.getSongPhraseMap(refName || "Risk It All") : {};
+    wrap.classList.remove("hidden");
+    container.innerHTML = "";
+
+    let greenOrGold = 0;
+    let goldCount = 0;
+
+    currentScore.phrases.forEach((p, idx) => {
+      const savedBest = savedMap[String(p.index)]?.bestPct;
+      const pct = savedBest !== undefined ? Math.max(savedBest, p.inTunePct) : p.inTunePct;
+      if (pct >= 85) greenOrGold++;
+      if (pct >= 93) goldCount++;
+
+      const tier = pct >= 93 ? "gold" : pct >= 85 ? "good" : pct >= 70 ? "mid" : "bad";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `hm-tile tier-${tier}${selectedPhraseIdx === idx ? " is-selected" : ""}`;
+      btn.textContent = String(p.index);
+      btn.title = `Phrase ${p.index}: Best ${pct}% (Tap to zoom)`;
+      btn.addEventListener("click", () => {
+        selectedPhraseIdx = selectedPhraseIdx === idx ? null : idx;
+        renderHeatmap();
+        renderPhrasesList();
+        renderOverlayCanvas();
+      });
+      container.appendChild(btn);
+    });
+
+    summaryEl.textContent = `${greenOrGold}/${currentScore.phrases.length} Green${goldCount > 0 ? ` · ${goldCount} ★ Gold` : ""}`;
   }
 
   function getActiveWindowBounds() {
@@ -542,6 +608,7 @@
       `;
       btn.addEventListener("click", () => {
         selectedPhraseIdx = selectedPhraseIdx === idx ? null : idx;
+        renderHeatmap();
         renderPhrasesList();
         renderOverlayCanvas();
       });
@@ -751,8 +818,32 @@
     }
   }
 
-  // --- History & Settings Modals ---
+  // --- History & 8-Step Song Campaign Modal ---
   function renderHistoryModal() {
+    // 1) 8-Step Song Campaign Checklist
+    const campList = document.getElementById("campaign-list");
+    const campHint = document.getElementById("campaign-progress-hint");
+    if (campList && window.StudioState) {
+      const st = window.StudioState.loadState();
+      const steps = window.StudioState.SONG_CAMPAIGN_STEPS;
+      const flags = st.song.campaign;
+      const doneCount = flags.filter(Boolean).length;
+      campHint.textContent = `${doneCount}/${steps.length} cleared`;
+      campList.innerHTML = "";
+
+      steps.forEach((label, idx) => {
+        const row = document.createElement("label");
+        row.className = `campaign-item${flags[idx] ? " is-done" : ""}`;
+        row.innerHTML = `<input type="checkbox" ${flags[idx] ? "checked" : ""} /><span>${idx + 1}. ${label}</span>`;
+        row.querySelector("input").addEventListener("change", () => {
+          window.StudioState.toggleCampaignStep(idx);
+          renderHistoryModal();
+        });
+        campList.appendChild(row);
+      });
+    }
+
+    // 2) Saved Takes
     const list = document.getElementById("history-list");
     list.innerHTML = "";
     if (takeHistory.length === 0) {
@@ -878,6 +969,7 @@
     document.getElementById("play-window-btn").addEventListener("click", togglePlaySelection);
     document.getElementById("reset-zoom-btn").addEventListener("click", () => {
       selectedPhraseIdx = null;
+      renderHeatmap();
       renderPhrasesList();
       renderOverlayCanvas();
     });
@@ -941,7 +1033,7 @@
     });
     const closeSet = () => {
       document.getElementById("settings-backdrop").classList.add("hidden");
-      if (refPoints && userPoints) runScoring();
+      if (refPoints && userPoints) runScoring({ recordStudio: false });
     };
     document.getElementById("close-settings-btn").addEventListener("click", closeSet);
     document.getElementById("done-settings-btn").addEventListener("click", closeSet);

@@ -229,6 +229,17 @@ let activeTimeouts = [];
 let playbackGeneration = 0;
 let settingsDirtyForSequence = false;
 
+// --- Silent Arcade & Studio Gamification State ---
+let currentCombo = 0;
+let nemesisPairKey = null;    // "a-b"
+let nemesisStreak = 0;
+let nemesisClearedFlash = false;
+let survivalActive = false;
+let survivalHearts = 3;
+let survivalScore = 0;
+let survivalOver = false;
+let survivalLastResult = null; // { isPB, best }
+
 // --- Audio Engine (Tone.js Salamander Piano + Synth fallback) ---
 const SALAMANDER_URLS = {
   A1: "A1.mp3", C2: "C2.mp3", "D#2": "Ds2.mp3", "F#2": "Fs2.mp3",
@@ -546,6 +557,7 @@ function getAllowedPitchClasses(offsets = getActiveOffsets()) {
 }
 
 function getBlockSize() {
+  if (survivalActive) return 3; // Survival shifts to a distant key every 3 trials
   if (settings.keyMode === "every1") return 1;
   if (settings.keyMode === "every5") return 5;
   if (settings.keyMode === "every10") return 10;
@@ -1146,18 +1158,153 @@ function handleConfirm() {
   rec.totalTrials += 1;
 
   const rightInWindow = rec.trials.filter(Boolean).length;
-  if (rec.trials.length >= GOAL_TRIALS && (rightInWindow / rec.trials.length) * 100 >= GOAL_ACCURACY) {
+  const windowPct = rec.trials.length > 0 ? (rightInWindow / rec.trials.length) * 100 : 0;
+  if (rec.trials.length >= GOAL_TRIALS && windowPct >= GOAL_ACCURACY) {
     rec.mastered = true;
   }
+  const earnedGoldCrown = rec.trials.length >= GOAL_TRIALS && windowPct >= 92;
   saveProgress();
+
+  // --- Silent Combo & Haptic Juice ---
+  if (isPerfect) {
+    currentCombo += 1;
+    if (navigator.vibrate) navigator.vibrate(currentCombo >= 5 ? 18 : 10);
+  } else {
+    currentCombo = 0;
+  }
+
+  // --- Nemesis Bounty Tracking ---
+  nemesisClearedFlash = false;
+  if (nemesisPairKey) {
+    const [na, nb] = nemesisPairKey.split("-").map(Number);
+    const testedPcs = [];
+    for (let i = 1; i < length; i++) testedPcs.push(getSemitoneOffset(sequence[i], rootMidi));
+    const involved = testedPcs.includes(na) || testedPcs.includes(nb);
+    if (involved) {
+      if (isPerfect) {
+        nemesisStreak += 1;
+        if (nemesisStreak >= 5) {
+          nemesisStreak = 0;
+          nemesisClearedFlash = true;
+          if (rec.confusions[nemesisPairKey]) {
+            rec.confusions[nemesisPairKey] = Math.max(0, rec.confusions[nemesisPairKey] - 2);
+            saveProgress();
+          }
+          if (window.StudioState) window.StudioState.recordNemesisCleared();
+          if (navigator.vibrate) navigator.vibrate([20, 40, 25]);
+        }
+      } else {
+        nemesisStreak = 0;
+      }
+    }
+  }
+
+  // --- 3-Heart Survival Mode ---
+  if (survivalActive && !survivalOver) {
+    if (isPerfect) {
+      survivalScore += 1;
+    } else {
+      survivalHearts = Math.max(0, survivalHearts - 1);
+      if (survivalHearts === 0) {
+        survivalOver = true;
+        if (window.StudioState) {
+          survivalLastResult = window.StudioState.recordSurvivalScore(settings.activeStageId, survivalScore);
+        }
+      }
+    }
+  }
+
+  // Sync to Studio Hub daily ring & stats
+  if (window.StudioState) {
+    window.StudioState.recordEarTrial({
+      count: 1,
+      combo: currentCombo,
+      stageId: settings.activeStageId,
+      goldCrown: earnedGoldCrown
+    });
+  }
 
   renderAll();
 }
 
 function handleRefresh(advanceBlock = false) {
+  if (survivalActive && survivalOver) {
+    // Restart a fresh 3-heart survival run
+    survivalHearts = 3;
+    survivalScore = 0;
+    survivalOver = false;
+    survivalLastResult = null;
+  }
   // If user hits "New" after confirming, advance key block; if skipping mid-question, advance only on every1
-  const shouldAdvance = advanceBlock || isConfirmed || settings.keyMode === "every1";
+  const shouldAdvance = advanceBlock || isConfirmed || settings.keyMode === "every1" || survivalActive;
   generateSequence({ advanceBlock: shouldAdvance });
+  if (settings.autoPlay && isAudioReady) {
+    playSequence({ allowAutoCadence: true });
+  }
+}
+
+function renderArcadeStrip() {
+  const comboPill = document.getElementById("combo-pill");
+  const nemesisPill = document.getElementById("nemesis-pill");
+  const survBtn = document.getElementById("survival-toggle-btn");
+  if (!comboPill || !nemesisPill || !survBtn) return;
+
+  // Combo pill
+  if (currentCombo >= 2) {
+    comboPill.classList.remove("hidden");
+    comboPill.classList.toggle("is-hot", currentCombo >= 10);
+    const icon = currentCombo >= 10 ? "⚡" : "🔥";
+    comboPill.textContent = `${icon} ${currentCombo}×`;
+    comboPill.classList.remove("is-pop");
+    void comboPill.offsetWidth;
+    comboPill.classList.add("is-pop");
+  } else {
+    comboPill.classList.add("hidden");
+  }
+
+  // Nemesis Bounty pill (top confusion pair with count >= 2)
+  const rec = getStageProgress(settings.activeStageId);
+  const topPair = Object.entries(rec.confusions || {})
+    .filter(([, c]) => c >= 2)
+    .sort((a, b) => b[1] - a[1])[0];
+
+  if (nemesisClearedFlash) {
+    nemesisPill.classList.remove("hidden");
+    nemesisPill.classList.add("is-cleared");
+    nemesisPill.textContent = "✓ Nemesis Cleared!";
+  } else if (topPair) {
+    if (nemesisPairKey !== topPair[0]) {
+      nemesisPairKey = topPair[0];
+      nemesisStreak = 0;
+    }
+    const [a, b] = nemesisPairKey.split("-").map(Number);
+    nemesisPill.classList.remove("hidden", "is-cleared");
+    nemesisPill.textContent = `🎯 ${getSolfegeName(a)}↔${getSolfegeName(b)} · ${nemesisStreak}/5`;
+  } else {
+    nemesisPairKey = null;
+    nemesisStreak = 0;
+    nemesisPill.classList.add("hidden");
+  }
+
+  // Survival toggle button
+  survBtn.classList.toggle("is-active", survivalActive);
+  if (survivalActive) {
+    const hearts = "❤️".repeat(survivalHearts) + "🖤".repeat(Math.max(0, 3 - survivalHearts));
+    const pb = window.StudioState ? (window.StudioState.loadState().ear.bestSurvival[settings.activeStageId] || 0) : 0;
+    survBtn.textContent = `${hearts} ${survivalScore}${pb > 0 ? ` (PB ${pb})` : ""}`;
+  } else {
+    survBtn.textContent = "❤️ Survival";
+  }
+}
+
+function toggleSurvivalMode() {
+  survivalActive = !survivalActive;
+  survivalHearts = 3;
+  survivalScore = 0;
+  survivalOver = false;
+  survivalLastResult = null;
+  currentCombo = 0;
+  generateSequence({ forceModulate: true });
   if (settings.autoPlay && isAudioReady) {
     playSequence({ allowAutoCadence: true });
   }
@@ -1166,6 +1313,7 @@ function handleRefresh(advanceBlock = false) {
 // --- Rendering ---
 function renderAll() {
   renderHeaderAndBanner();
+  renderArcadeStrip();
   renderNoteCards();
   renderFeedbackBanner();
   renderSolfegeGrid();
@@ -1213,6 +1361,8 @@ function renderHeaderAndBanner() {
     progressText.textContent = `${metrics.n}/${GOAL_TRIALS} · ${metrics.pct}%`;
   }
 
+  const hasCrown = window.StudioState && window.StudioState.loadState().ear.goldCrowns[settings.activeStageId];
+  masteredPill.textContent = hasCrown ? "👑 Gold Mastered" : "★ Mastered";
   masteredPill.classList.toggle("hidden", !metrics.mastered);
   const pctWidth = Math.min(100, Math.round((metrics.n / GOAL_TRIALS) * 100));
   progressFill.style.width = `${pctWidth}%`;
@@ -1370,9 +1520,20 @@ function renderFeedbackBanner() {
   const runDone = metrics.n >= GOAL_TRIALS;
 
   banner.className = `feedback-banner ${isPerfect ? "is-perfect" : "is-partial"}`;
+  if (survivalActive && survivalOver) {
+    const pbNote = survivalLastResult && survivalLastResult.isPB ? " — NEW PB! 🏆" : survivalLastResult ? ` (PB: ${survivalLastResult.best})` : "";
+    banner.innerHTML = `
+      <div>
+        <div>Survival Over · Score: ${survivalScore}${pbNote}</div>
+        <div class="feedback-sub">Replay notes above, tap Next Sequence to play again, or tap Survival to exit.</div>
+      </div>
+    `;
+    return;
+  }
+
   banner.innerHTML = `
     <div>
-      <div>${isPerfect ? `Perfect! ${right}/${total} right` : `${right}/${total} right`}</div>
+      <div>${isPerfect ? `Perfect! ${right}/${total} right${currentCombo >= 3 ? ` · 🔥 ${currentCombo}×` : ""}` : `${right}/${total} right`}</div>
       <div class="feedback-sub">${
         runDone
           ? `${GOAL_TRIALS}/${GOAL_TRIALS} complete (${metrics.pct}%)! Ready to archive & start a new run.`
@@ -2010,6 +2171,7 @@ function bindEvents() {
   document.getElementById("refresh-btn").addEventListener("click", () => handleRefresh(false));
   document.getElementById("confirm-btn").addEventListener("click", handleConfirm);
   document.getElementById("clear-answers-btn").addEventListener("click", handleClearAnswers);
+  document.getElementById("survival-toggle-btn").addEventListener("click", toggleSurvivalMode);
 
   // Header & Banner modals
   document.getElementById("open-stages-btn").addEventListener("click", openStagesModal);

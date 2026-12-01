@@ -117,6 +117,31 @@
     return Array.isArray(goalProgress[goalId]) && goalProgress[goalId].includes(midi);
   }
 
+  function getKeyTier(goalId, midi) {
+    const st = window.StudioState ? window.StudioState.loadState() : null;
+    const saved = st?.vocal?.keyTiers?.[goalId]?.[String(midi)]?.tier || null;
+    if (saved) return saved;
+    return isGoalKeyPassed(goalId, midi) ? "silver" : null;
+  }
+
+  function hasVowelLock(midi) {
+    const st = window.StudioState ? window.StudioState.loadState() : null;
+    return Boolean(st?.vocal?.vowelLocks?.[String(midi)]);
+  }
+
+  function applyKeyDotTier(btn, goalId, midi, isVowel = false) {
+    const tier = getKeyTier(goalId, midi);
+    if (tier) btn.classList.add(`tier-${tier}`);
+    const label = PE.midiToDisplayName(midi);
+    if (isVowel && hasVowelLock(midi)) {
+      btn.textContent = `${label} 🔒`;
+    } else if (tier === "gold") {
+      btn.textContent = `${label} ★`;
+    } else {
+      btn.textContent = label;
+    }
+  }
+
   // --- Tone.js Piano + Click Setup ---
   const SALAMANDER_URLS = {
     A2: "A2.mp3", C3: "C3.mp3", "D#3": "Ds3.mp3", "F#3": "Fs3.mp3",
@@ -257,8 +282,7 @@
       btn.type = "button";
       btn.className = "key-dot";
       if (idx === scaleRootIdx) btn.classList.add("is-current");
-      if (isGoalKeyPassed(preset.goalId, m)) btn.classList.add("is-passed");
-      btn.textContent = PE.midiToDisplayName(m);
+      applyKeyDotTier(btn, preset.goalId, m, false);
       btn.addEventListener("click", () => {
         scaleRootIdx = idx;
         renderScaleControls();
@@ -348,10 +372,19 @@
     const passed = score.ok && score.overallPct >= 85;
     if (passed) {
       markGoalKeyPassed(preset.goalId, root);
-      renderScaleControls();
     }
+    let drillRes = { isNewPB: false, tier: null };
+    if (score.ok && window.StudioState) {
+      drillRes = window.StudioState.recordVoiceDrill({
+        goalId: preset.goalId,
+        midi: root,
+        pct: score.overallPct,
+        medianErr: score.medianAbsErr
+      });
+    }
+    renderScaleControls();
 
-    lastScaleTake = { rec, points, targetMidis, score, preset, root };
+    lastScaleTake = { rec, points, targetMidis, score, preset, root, drillRes };
     renderScaleResults();
   }
 
@@ -460,8 +493,7 @@
       btn.type = "button";
       btn.className = "key-dot";
       if (idx === vowelPitchIdx) btn.classList.add("is-current");
-      if (isGoalKeyPassed("g5", m)) btn.classList.add("is-passed");
-      btn.textContent = PE.midiToDisplayName(m);
+      applyKeyDotTier(btn, "g5", m, true);
       btn.addEventListener("click", () => {
         vowelPitchIdx = idx;
         renderVowelControls();
@@ -580,12 +612,22 @@
     });
 
     const passed = deviations.length >= 25 && inZonePct >= 80 && maxDev <= 30;
+    const zeroDriftLock = deviations.length >= 25 && inZonePct >= 90 && maxDev <= 20;
     if (passed) {
       markGoalKeyPassed("g5", targetMidi);
-      renderVowelControls();
     }
+    if (deviations.length >= 15 && window.StudioState) {
+      window.StudioState.recordVoiceDrill({
+        goalId: "g5",
+        midi: targetMidi,
+        pct: inZonePct,
+        medianErr: maxDev !== null ? Math.round(maxDev * 0.5) : null,
+        zeroDriftLock
+      });
+    }
+    renderVowelControls();
 
-    lastVowelTake = { rec, points, targetMidi, inZonePct, maxDev, drift, perVowel, passed, secEach: vowelSecEach };
+    lastVowelTake = { rec, points, targetMidi, inZonePct, maxDev, drift, perVowel, passed, zeroDriftLock, secEach: vowelSecEach };
     renderVowelResults();
   }
 
@@ -716,8 +758,7 @@
       btn.type = "button";
       btn.className = "key-dot";
       if (idx === runRootIdx) btn.classList.add("is-current");
-      if (isGoalKeyPassed(preset.goalId, m)) btn.classList.add("is-passed");
-      btn.textContent = PE.midiToDisplayName(m);
+      applyKeyDotTier(btn, preset.goalId, m, false);
       btn.addEventListener("click", () => {
         runRootIdx = idx;
         renderRunControls();
@@ -859,10 +900,26 @@
     const passed = score.ok && score.overallPct >= 85 && runBpm >= preset.bpm;
     if (passed) {
       markGoalKeyPassed(preset.goalId, root);
-      renderRunControls();
     }
 
-    lastRunTake = { rec, points, targetMidis, noteDurSec, score, passed };
+    const ghostKey = `${runPresetKey}-${root}`;
+    const prevGhost = window.StudioState ? window.StudioState.getGhostRun(ghostKey) : null;
+    if (score.ok && window.StudioState) {
+      window.StudioState.recordVoiceDrill({
+        goalId: preset.goalId,
+        midi: root,
+        pct: score.overallPct,
+        medianErr: score.medianAbsErr
+      });
+      window.StudioState.saveGhostRun(ghostKey, {
+        pct: score.overallPct,
+        medianErr: score.medianAbsErr,
+        points
+      });
+    }
+    renderRunControls();
+
+    lastRunTake = { rec, points, targetMidis, noteDurSec, score, passed, prevGhost };
     renderRunResults();
   }
 
@@ -887,10 +944,10 @@
       chips.appendChild(chip);
     });
 
-    drawRunCanvas(document.getElementById("run-canvas"), points, targetMidis, noteDurSec, score.notes);
+    drawRunCanvas(document.getElementById("run-canvas"), points, targetMidis, noteDurSec, score.notes, lastRunTake.prevGhost);
   }
 
-  function drawRunCanvas(canvas, points, targetMidis, noteDurSec, scoredNotes) {
+  function drawRunCanvas(canvas, points, targetMidis, noteDurSec, scoredNotes, prevGhost = null) {
     const ctx = canvas.getContext("2d");
     const W = canvas.width;
     const H = canvas.height;
@@ -936,6 +993,28 @@
       ctx.fillStyle = "#94a3b8";
       ctx.fillText(PE.midiToDisplayName(m), 6, yOf(m) + 4);
     });
+
+    // Optional dashed gold Ghost PB curve from previous best run
+    if (prevGhost && Array.isArray(prevGhost.points) && prevGhost.points.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.52)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      let pg = null;
+      prevGhost.points.forEach(([gt, gm]) => {
+        if (gm < minMidi - 1 || gm > maxMidi + 1) { pg = null; return; }
+        const gx = xOf(gt);
+        const gy = yOf(gm);
+        if (pg && gt - pg.t < 0.14 && Math.abs(gm - pg.m) < 5) {
+          ctx.beginPath();
+          ctx.moveTo(pg.x, pg.y);
+          ctx.lineTo(gx, gy);
+          ctx.stroke();
+        }
+        pg = { x: gx, y: gy, t: gt, m: gm };
+      });
+      ctx.restore();
+    }
 
     drawPitchCurve(ctx, points, xOf, yOf, minMidi, maxMidi, "#38bdf8");
   }
