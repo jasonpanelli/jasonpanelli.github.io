@@ -1,12 +1,12 @@
 // ============================================================
-// Music Studio Hub — Living Concert Stage & Cross-App Progress
+// Music Studio Hub — Stage, Concert Tour World Map, Trends & Sync
 // ============================================================
 
 (function () {
   "use strict";
 
   const SS = window.StudioState;
-  const RING_CIRCUMFERENCE = 2 * Math.PI * 26; // 163.36
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 26;
 
   const QUOTES_IDLE = [
     "“Mic check! Close one ring to light up the stage.”",
@@ -24,6 +24,18 @@
     "“Shades on. That’s how pros stack days.”"
   ];
 
+  // Winding node coordinates from bottom (Stop 1) to summit (Stop 5)
+  const MAP_NODE_COORDS = [
+    { x: 96,  y: 388 }, // 1. Bedroom Practice
+    { x: 262, y: 314 }, // 2. Coffeehouse Open Mic
+    { x: 98,  y: 236 }, // 3. Underground Jazz Club
+    { x: 260, y: 158 }, // 4. City Theater
+    { x: 180, y: 78  }  // 5. Sold-Out Arena
+  ];
+
+  let activeTab = "stage";
+  let selectedVenueIdx = null;
+
   function setRingArc(id, pct) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -32,7 +44,6 @@
   }
 
   function pickNextMission(snap) {
-    // Prioritize closest finite finish line (Goal-Gradient)
     if (snap.song.worstPhrase) {
       const p = snap.song.worstPhrase;
       return {
@@ -55,8 +66,8 @@
         href: "../solfege/",
         title: `Close your Ear Ring (${rem} sequences to go)`,
         sub: snap.ear.closestMission
-          ? `Stage ${snap.ear.closestMission.stageNum} · ${snap.ear.closestMission.n}/200`
-          : "All 13 stages mastered — sharpen with Survival Mode!"
+          ? `Next up: Stage ${snap.ear.closestMission.stageNum} (${snap.ear.closestMission.n}/200)`
+          : "All active stages cleared — sharpen with Survival Mode!"
       };
     }
     if (snap.rings.voice.pct < 100) {
@@ -81,10 +92,8 @@
     };
   }
 
-  function renderHub() {
-    const snap = SS.getStudioSnapshot();
-
-    // Streak & Freeze
+  // ==================== RENDER: STAGE TAB ====================
+  function renderStageTab(snap) {
     document.getElementById("streak-count").textContent = String(snap.streakInfo.streak);
     const freezePill = document.getElementById("freeze-pill");
     if (snap.streakInfo.freezesAvailable > 0) {
@@ -94,7 +103,9 @@
       freezePill.classList.add("hidden");
     }
 
-    // Living Stage & Mascot state
+    const syncCfg = SS.loadSyncConfig();
+    document.getElementById("open-sync-btn").classList.toggle("is-synced", Boolean(syncCfg.url));
+
     const stageCard = document.getElementById("stage-card");
     const isStar = snap.closedRings === 3;
     stageCard.dataset.earLvl = String(snap.ear.stageLevel);
@@ -104,16 +115,11 @@
 
     const moodBadge = document.getElementById("stage-mood-badge");
     moodBadge.classList.toggle("is-star", isStar);
-    moodBadge.textContent = isStar
-      ? "★ Headliner Mode"
-      : snap.closedRings >= 1
-      ? "On Stage"
-      : "Soundcheck";
+    moodBadge.textContent = isStar ? "★ Headliner Mode" : snap.closedRings >= 1 ? "On Stage" : "Soundcheck";
 
     document.getElementById("stage-levels-text").textContent =
       `Lights Lv.${snap.ear.stageLevel} · Aura Lv.${snap.vocal.stageLevel} · Crowd Lv.${snap.song.crowdLevel}`;
 
-    // Mascot facial expression & shades
     const isSinging = snap.closedRings >= 1 || snap.rings.ear.current > 0 || snap.rings.voice.current > 0 || snap.rings.song.current > 0;
     document.getElementById("mouth-chill").classList.toggle("hidden", isSinging);
     document.getElementById("mouth-sing").classList.toggle("hidden", !isSinging);
@@ -122,7 +128,6 @@
     const quotePool = isStar ? QUOTES_STAR : isSinging ? QUOTES_ACTIVE : QUOTES_IDLE;
     document.getElementById("mascot-quote").textContent = quotePool[0];
 
-    // 3 Daily Rings
     document.getElementById("rings-sub").textContent = `${snap.closedRings}/3 rings closed today`;
     setRingArc("ring-ear-arc", snap.rings.ear.pct);
     setRingArc("ring-voice-arc", snap.rings.voice.pct);
@@ -131,7 +136,6 @@
     document.getElementById("ring-voice-val").textContent = `${snap.rings.voice.current}/${snap.rings.voice.target}`;
     document.getElementById("ring-song-val").textContent = `${snap.rings.song.current}/${snap.rings.song.target}`;
 
-    // Weekly strip
     const weekBadge = document.getElementById("week-goal-badge");
     weekBadge.textContent = `${snap.streakInfo.activeThisWeek}/${snap.streakInfo.weekGoal} days this week`;
     weekBadge.classList.toggle("is-goal", snap.streakInfo.activeThisWeek >= snap.streakInfo.weekGoal);
@@ -147,23 +151,22 @@
       strip.appendChild(cell);
     });
 
-    // Next Finish Line Mission
     const mission = pickNextMission(snap);
     const mCard = document.getElementById("mission-card");
     mCard.href = mission.href;
     document.getElementById("mission-title").textContent = mission.title;
     document.getElementById("mission-sub").textContent = mission.sub;
 
-    // 3 Launch Cards
+    const earSkippedStr = snap.ear.stagesSkipped > 0 ? ` · ${snap.ear.stagesSkipped}⏭` : "";
     document.getElementById("lc-ear-pill").textContent =
-      `${snap.ear.stagesMastered}/13 Mastered${snap.ear.goldCrowns > 0 ? ` · 👑${snap.ear.goldCrowns}` : ""}`;
+      `${snap.ear.stagesMastered}/13 Mastered${earSkippedStr}${snap.ear.goldCrowns > 0 ? ` · 👑${snap.ear.goldCrowns}` : ""}`;
     document.getElementById("lc-ear-sub").textContent =
-      `Best combo: ${snap.ear.bestCombo}× · Nemesis bounties cleared: ${snap.ear.nemesisCleared}`;
+      `Best combo: ${snap.ear.bestCombo}× · Nemesis cleared: ${snap.ear.nemesisCleared}`;
 
     document.getElementById("lc-voice-pill").textContent =
       `${snap.vocal.passedKeys}/${snap.vocal.totalKeys} Keys`;
     document.getElementById("lc-voice-sub").textContent =
-      `Gold keys: ${snap.vocal.goldKeys} · Zero-Drift vowel locks: ${snap.vocal.vowelLocksCount}`;
+      `Gold keys: ${snap.vocal.goldKeys} · Zero-Drift locks: ${snap.vocal.vowelLocksCount}`;
 
     document.getElementById("lc-song-name").textContent = `Song Scorer · ${snap.song.activeSongName}`;
     document.getElementById("lc-song-pill").textContent = snap.song.totalPhrases > 0
@@ -174,35 +177,458 @@
       : `Takes saved: ${snap.song.takesSaved} · Track all 8 song milestones`;
   }
 
-  function bindMascotTap() {
+  // ==================== RENDER: CONCERT TOUR WORLD MAP ====================
+  function renderTourMap(snap) {
+    const { venues, currentVenueIdx } = snap.tour;
+    if (selectedVenueIdx === null) selectedVenueIdx = currentVenueIdx;
+
+    const curVenue = venues[currentVenueIdx];
+    document.getElementById("tour-stop-badge").textContent = `Stop ${curVenue.num}/5`;
+    document.getElementById("tour-summary-sub").textContent =
+      `Currently playing: ${curVenue.icon} ${curVenue.name} (${curVenue.pct}% complete)`;
+
+    const svg = document.getElementById("tour-map-svg");
+    const parts = [];
+
+    // Subtle starry night map backdrop
+    parts.push(`
+      <defs>
+        <linearGradient id="mapBg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#0d1935" />
+          <stop offset="50%" stop-color="#0b1328" />
+          <stop offset="100%" stop-color="#080e1c" />
+        </linearGradient>
+      </defs>
+      <rect width="360" height="440" fill="url(#mapBg)" />
+      <circle cx="42" cy="40" r="1.4" fill="#7dd3fc" opacity="0.5" />
+      <circle cx="315" cy="54" r="1.8" fill="#fbbf24" opacity="0.55" />
+      <circle cx="290" cy="195" r="1.3" fill="#c084fc" opacity="0.45" />
+      <circle cx="48" cy="290" r="1.5" fill="#38bdf8" opacity="0.4" />
+      <circle cx="322" cy="365" r="1.5" fill="#34d399" opacity="0.4" />
+    `);
+
+    // Winding road segments connecting Stop 1 -> Stop 5
+    for (let i = 0; i < MAP_NODE_COORDS.length - 1; i++) {
+      const a = MAP_NODE_COORDS[i];
+      const b = MAP_NODE_COORDS[i + 1];
+      const midY = (a.y + b.y) / 2;
+      const d = `M ${a.x} ${a.y} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y}`;
+      const unlocked = i < currentVenueIdx || venues[i].cleared;
+
+      parts.push(`
+        <path d="${d}" fill="none" stroke="${unlocked ? "#38bdf8" : "#243247"}" stroke-width="${unlocked ? 5 : 4}" stroke-dasharray="${unlocked ? "none" : "6 6"}" stroke-linecap="round" opacity="${unlocked ? 0.85 : 0.7}" />
+      `);
+    }
+
+    // Venue Nodes
+    venues.forEach((v, idx) => {
+      const pt = MAP_NODE_COORDS[idx];
+      const isCurrent = idx === currentVenueIdx;
+      const isSelected = idx === selectedVenueIdx;
+      const nodeFill = v.cleared ? "#064e3b" : isCurrent ? "#0c4a6e" : "#151f33";
+      const nodeStroke = v.cleared ? "#10b981" : isSelected ? "#38bdf8" : isCurrent ? "#7dd3fc" : "#334155";
+
+      // Progress ring around venue node
+      const ringC = 2 * Math.PI * 25;
+      const ringOff = ringC * (1 - v.pct / 100);
+      const labelOnLeft = pt.x > 200;
+      const textX = idx === 4 ? pt.x : labelOnLeft ? pt.x - 38 : pt.x + 38;
+      const textAnchor = idx === 4 ? "middle" : labelOnLeft ? "end" : "start";
+      const textY = idx === 4 ? pt.y - 46 : pt.y - 4;
+
+      parts.push(`
+        <g class="map-node" data-vidx="${idx}">
+          ${isCurrent ? `<circle class="map-beacon" cx="${pt.x}" cy="${pt.y}" r="26" fill="none" stroke="#38bdf8" stroke-width="2" />` : ""}
+          <circle cx="${pt.x}" cy="${pt.y}" r="25" fill="${nodeFill}" stroke="${nodeStroke}" stroke-width="${isSelected ? 3 : 2}" />
+          <circle cx="${pt.x}" cy="${pt.y}" r="25" fill="none" stroke="${v.cleared ? "#34d399" : "#38bdf8"}" stroke-width="3.2" stroke-dasharray="${ringC.toFixed(1)}" stroke-dashoffset="${ringOff.toFixed(1)}" transform="rotate(-90 ${pt.x} ${pt.y})" stroke-linecap="round" />
+          <text x="${pt.x}" y="${pt.y + 7}" text-anchor="middle" font-size="18">${v.icon}</text>
+          ${v.cleared ? `<circle cx="${pt.x + 19}" cy="${pt.y - 18}" r="8" fill="#10b981" /><text x="${pt.x + 19}" y="${pt.y - 14.5}" text-anchor="middle" fill="#041912" font-size="10" font-weight="900">✓</text>` : ""}
+          <text x="${textX}" y="${textY}" text-anchor="${textAnchor}" fill="#f8fafc" font-size="12" font-weight="800">${v.num}. ${v.name}</text>
+          <text x="${textX}" y="${textY + 14}" text-anchor="${textAnchor}" fill="${v.cleared ? "#6ee7b7" : "#94a3b8"}" font-size="10" font-weight="700">${v.cleared ? "Cleared ★" : `${v.pct}% complete`}</text>
+        </g>
+      `);
+    });
+
+    // Cute Mini Studio Singer Mascot standing right beside your current Tour Stop!
+    // Outer <g> holds translate so CSS bob animation on inner <g> never overrides position.
+    const mp = MAP_NODE_COORDS[currentVenueIdx];
+    const mx = mp.x + (currentVenueIdx === 4 ? 50 : mp.x > 200 ? 48 : -48);
+    const my = mp.y + 4;
+    parts.push(`
+      <g transform="translate(${mx - 18}, ${my - 26})">
+        <g class="map-mascot-bob">
+          <ellipse cx="18" cy="40" rx="11" ry="3.2" fill="rgba(2,6,23,0.65)" />
+          <rect x="9" y="21" width="18" height="15" rx="6" fill="#0284c7" stroke="#38bdf8" stroke-width="1.2" />
+          <rect x="8" y="4" width="20" height="18" rx="8" fill="#fef3c7" stroke="#fcd34d" stroke-width="1" />
+          <path d="M6 13 C6 -1, 30 -1, 30 13" fill="none" stroke="#38bdf8" stroke-width="2.5" />
+          <rect x="4" y="10" width="4" height="8" rx="2" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2" />
+          <rect x="28" y="10" width="4" height="8" rx="2" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2" />
+          <circle cx="14" cy="13" r="1.6" fill="#0f172a" />
+          <circle cx="22" cy="13" r="1.6" fill="#0f172a" />
+          <path d="M15 17 Q18 19.5 21 17" fill="none" stroke="#0f172a" stroke-width="1.3" stroke-linecap="round" />
+        </g>
+      </g>
+    `);
+
+    svg.innerHTML = parts.join("");
+
+    // Bind venue node taps
+    svg.querySelectorAll(".map-node").forEach((g) => {
+      g.addEventListener("click", () => {
+        selectedVenueIdx = Number(g.dataset.vidx);
+        renderTourMap(snap);
+      });
+    });
+
+    // Venue Detail Card below map
+    const sv = venues[selectedVenueIdx];
+    const detail = document.getElementById("venue-detail-card");
+    detail.innerHTML = `
+      <div class="card-header-row">
+        <div>
+          <div class="card-title">${sv.icon} Stop ${sv.num}: ${sv.name}</div>
+          <div class="card-sub">${sv.subtitle}</div>
+        </div>
+        <span class="stage-pill${sv.cleared ? " is-star" : ""}">${sv.cleared ? "Cleared ★" : `${sv.pct}%`}</span>
+      </div>
+      <div class="venue-pillars-grid">
+        <a href="../solfege/" class="vp-card">
+          <span class="vp-kicker">🎧 Ear</span>
+          <span class="vp-val">${sv.earDone}/${sv.earTotal}</span>
+          <span class="vp-sub">Stages ${sv.earStages[0]}–${sv.earStages[sv.earStages.length - 1]} →</span>
+        </a>
+        <a href="../vocaltrainer/" class="vp-card">
+          <span class="vp-kicker">🎤 Voice</span>
+          <span class="vp-val">${sv.voiceDone}/${sv.voiceTotal}</span>
+          <span class="vp-sub">Keys passed →</span>
+        </a>
+        <a href="../pitchscorer/" class="vp-card">
+          <span class="vp-kicker">🎵 Song</span>
+          <span class="vp-val">${sv.songDone}/${sv.songTotal}</span>
+          <span class="vp-sub">Campaign →</span>
+        </a>
+      </div>
+    `;
+  }
+
+  // ==================== RENDER: TRENDS & ACTIVITY LOG ====================
+  function drawTrendChart(canvasId, series, {
+    color = "#38bdf8",
+    unit = "%",
+    minY = 0,
+    maxY = 100,
+    goalLine = null,
+    emptyText = "Complete a few sessions to plot your trend"
+  } = {}) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if (!series || series.length === 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "600 13px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(emptyText, W / 2, H / 2 + 4);
+      ctx.textAlign = "left";
+      return;
+    }
+
+    const padL = 38, padR = 16, padT = 16, padB = 24;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const actualMax = Math.max(maxY, ...series.map((s) => s.value));
+    const yOf = (v) => padT + ((actualMax - v) / Math.max(1, actualMax - minY)) * plotH;
+    const xOf = (i) => series.length === 1 ? padL + plotW / 2 : padL + (i / (series.length - 1)) * plotW;
+
+    // Horizontal reference grid
+    ctx.font = "600 10px -apple-system, sans-serif";
+    [minY, Math.round((minY + actualMax) / 2), actualMax].forEach((val) => {
+      const y = yOf(val);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+      ctx.fillStyle = "#64748b";
+      ctx.fillText(`${val}${unit}`, 4, y + 3);
+    });
+
+    // Optional goal threshold line
+    if (goalLine !== null && goalLine >= minY && goalLine <= actualMax) {
+      const gy = yOf(goalLine);
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.5)";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padL, gy);
+      ctx.lineTo(W - padR, gy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Area fill under curve
+    if (series.length > 1) {
+      ctx.beginPath();
+      series.forEach((pt, i) => {
+        const x = xOf(i), y = yOf(pt.value);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(xOf(series.length - 1), H - padB);
+      ctx.lineTo(xOf(0), H - padB);
+      ctx.closePath();
+      ctx.fillStyle = `${color}22`;
+      ctx.fill();
+    }
+
+    // Line stroke
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    series.forEach((pt, i) => {
+      const x = xOf(i), y = yOf(pt.value);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Dots + X labels
+    const labelEvery = series.length > 7 ? 2 : 1;
+    series.forEach((pt, i) => {
+      const x = xOf(i), y = yOf(pt.value);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (i % labelEvery === 0 || i === series.length - 1) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.textAlign = "center";
+        ctx.fillText(pt.label, x, H - 7);
+      }
+    });
+    ctx.textAlign = "left";
+  }
+
+  function renderTrendsTab(snap) {
+    const { earTrend, voiceTrend, songTrend, log } = snap.trends;
+
+    document.getElementById("trend-ear-latest").textContent =
+      earTrend.length > 0 ? `Latest: ${earTrend[earTrend.length - 1].value}%` : "No data yet";
+    document.getElementById("trend-voice-latest").textContent =
+      voiceTrend.length > 0 ? `Latest: ${voiceTrend[voiceTrend.length - 1].value}¢` : "No data yet";
+    document.getElementById("trend-song-latest").textContent =
+      songTrend.length > 0 ? `Latest: ${songTrend[songTrend.length - 1].value}%` : "No takes yet";
+
+    drawTrendChart("chart-ear", earTrend, {
+      color: "#38bdf8",
+      unit: "%",
+      minY: 0,
+      maxY: 100,
+      goalLine: 85,
+      emptyText: "Complete ear sequences to see your accuracy climb"
+    });
+    drawTrendChart("chart-voice", voiceTrend, {
+      color: "#10b981",
+      unit: "¢",
+      minY: 0,
+      maxY: 40,
+      goalLine: 15,
+      emptyText: "Record scales, vowels, or runs to track cents precision"
+    });
+    drawTrendChart("chart-song", songTrend, {
+      color: "#c084fc",
+      unit: "%",
+      minY: 0,
+      maxY: 100,
+      goalLine: 85,
+      emptyText: "Save takes in Song Pitch Scorer to track your song curve"
+    });
+
+    const logList = document.getElementById("activity-log-list");
+    logList.innerHTML = "";
+    if (!log || log.length === 0) {
+      logList.innerHTML = `<div class="card-sub">No activity logged yet. Complete drills across Ear, Voice, or Song and your timeline will populate automatically!</div>`;
+      return;
+    }
+
+    const icons = { ear: "🎧", voice: "🎤", song: "🎵" };
+    log.slice(0, 40).forEach((entry) => {
+      const row = document.createElement("div");
+      row.className = "log-row";
+      row.innerHTML = `
+        <div class="log-left">
+          <div class="log-badge log-${entry.pillar}">${icons[entry.pillar] || "♪"}</div>
+          <div>
+            <div class="log-title">${entry.title}</div>
+            <div class="log-sub">${entry.date}${entry.detail ? ` · ${entry.detail}` : ""}</div>
+          </div>
+        </div>
+        <span class="log-metric">${entry.metric}</span>
+      `;
+      logList.appendChild(row);
+    });
+  }
+
+  function renderAll() {
+    const snap = SS.getStudioSnapshot();
+    renderStageTab(snap);
+    renderTourMap(snap);
+    renderTrendsTab(snap);
+  }
+
+  // ==================== CLOUD SYNC & BACKUP MODAL ====================
+  function openSyncModal() {
+    const cfg = SS.loadSyncConfig();
+    document.getElementById("sync-url-input").value = cfg.url;
+    document.getElementById("sync-token-input").value = cfg.token;
+    document.getElementById("sync-auto-toggle").checked = cfg.autoSync;
+
+    const status = document.getElementById("sync-status-msg");
+    status.className = "sync-status";
+    if (cfg.url && cfg.lastSyncAt) {
+      status.textContent = `Connected · Last synced ${new Date(cfg.lastSyncAt).toLocaleString()}`;
+      status.classList.add("is-ok");
+    } else if (cfg.url) {
+      status.textContent = "URL saved — tap Push or Pull to sync.";
+    } else {
+      status.textContent = "Not configured yet — progress is saved locally on this device.";
+    }
+
+    document.getElementById("sync-backdrop").classList.remove("hidden");
+  }
+
+  function readSyncInputs() {
+    return SS.saveSyncConfig({
+      url: document.getElementById("sync-url-input").value,
+      token: document.getElementById("sync-token-input").value,
+      autoSync: document.getElementById("sync-auto-toggle").checked
+    });
+  }
+
+  function setSyncStatus(msg, state = "") {
+    const el = document.getElementById("sync-status-msg");
+    el.textContent = msg;
+    el.className = `sync-status${state ? ` is-${state}` : ""}`;
+  }
+
+  function bindEvents() {
+    // 3 Hub Tabs
+    document.querySelectorAll(".hub-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        activeTab = tab.dataset.tab;
+        document.querySelectorAll(".hub-tab").forEach((t) => {
+          const active = t.dataset.tab === activeTab;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", String(active));
+        });
+        document.querySelectorAll(".tab-panel").forEach((p) => {
+          p.classList.toggle("active", p.id === `panel-${activeTab}`);
+        });
+        renderAll();
+      });
+    });
+
+    // Mascot tap bounce
     const btn = document.getElementById("mascot-stage-btn");
     const mascot = document.getElementById("mascot-group");
     const quoteEl = document.getElementById("mascot-quote");
     let quoteIdx = 0;
-
     const triggerJump = () => {
       mascot.classList.remove("is-jump");
       void mascot.offsetWidth;
       mascot.classList.add("is-jump");
       if (navigator.vibrate) navigator.vibrate(12);
-
       const snap = SS.getStudioSnapshot();
       const pool = snap.closedRings === 3 ? QUOTES_STAR : snap.closedRings >= 1 ? QUOTES_ACTIVE : QUOTES_IDLE;
       quoteIdx = (quoteIdx + 1) % pool.length;
       quoteEl.textContent = pool[quoteIdx];
     };
-
     btn.addEventListener("click", triggerJump);
     btn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        triggerJump();
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); triggerJump(); }
+    });
+
+    // Sync Modal
+    document.getElementById("open-sync-btn").addEventListener("click", openSyncModal);
+    const closeSync = () => {
+      readSyncInputs();
+      document.getElementById("sync-backdrop").classList.add("hidden");
+      renderAll();
+    };
+    document.getElementById("close-sync-btn").addEventListener("click", closeSync);
+    document.getElementById("sync-backdrop").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeSync();
+    });
+
+    document.getElementById("sync-push-btn").addEventListener("click", async () => {
+      readSyncInputs();
+      setSyncStatus("Pushing studio state to Google Sheet…");
+      try {
+        await SS.pushToCloud();
+        setSyncStatus("✓ Pushed to Google Sheet!", "ok");
+        renderAll();
+      } catch (err) {
+        setSyncStatus(`Push failed: ${err.message}`, "err");
+      }
+    });
+
+    document.getElementById("sync-pull-btn").addEventListener("click", async () => {
+      readSyncInputs();
+      setSyncStatus("Pulling latest state from Google Sheet…");
+      try {
+        const res = await SS.pullFromCloud({ onlyIfNewer: false });
+        setSyncStatus(res.updated ? "✓ Pulled & restored latest cloud state!" : res.reason, "ok");
+        renderAll();
+      } catch (err) {
+        setSyncStatus(`Pull failed: ${err.message}`, "err");
+      }
+    });
+
+    document.getElementById("export-backup-btn").addEventListener("click", () => {
+      const bundle = SS.exportFullBackup();
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `music_studio_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setSyncStatus("✓ Backup JSON downloaded.", "ok");
+    });
+
+    document.getElementById("import-backup-input").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const bundle = JSON.parse(await file.text());
+        SS.importFullBackup(bundle);
+        setSyncStatus("✓ Backup JSON imported & restored!", "ok");
+        renderAll();
+      } catch (err) {
+        setSyncStatus(`Import failed: ${err.message}`, "err");
       }
     });
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
-    renderHub();
-    bindMascotTap();
+  document.addEventListener("DOMContentLoaded", async () => {
+    bindEvents();
+    renderAll();
+
+    // Auto-pull newer cloud state quietly if configured
+    const cfg = SS.loadSyncConfig();
+    if (cfg.url && cfg.autoSync) {
+      try {
+        const res = await SS.pullFromCloud({ onlyIfNewer: true });
+        if (res.updated) renderAll();
+      } catch {
+        // Offline or network hiccup — local state works seamlessly
+      }
+    }
   });
 })();

@@ -335,6 +335,7 @@
       lastStudioRes = window.StudioState.recordSongScore({
         songName: refName || "Risk It All",
         fullPct: currentScore.inTunePct,
+        medianErr: currentScore.medianAbsErr,
         phrases: currentScore.phrases,
         bridgeLow: settings.bridgeLow,
         bridgeHigh: settings.bridgeHigh,

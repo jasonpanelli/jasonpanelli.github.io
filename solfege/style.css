@@ -1137,6 +1137,38 @@ button {
   background: rgba(56, 189, 248, 0.08);
 }
 
+.stage-item.is-skipped {
+  opacity: 0.62;
+  border-style: dashed;
+}
+
+.stage-item-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stage-skip-btn {
+  flex-shrink: 0;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.69rem;
+  font-weight: 700;
+}
+
+.stage-skip-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.stage-item-stat.is-skipped {
+  color: #94a3b8;
+}
+
 .stage-item-top {
   display: flex;
   align-items: center;

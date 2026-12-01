@@ -1,7 +1,7 @@
 // ============================================================
-// Shared Studio State Bridge (localStorage)
-// Syncs Daily Rings, Weekly Rhythm, Mascot Stage Levels,
-// Solfege Combos/Survival/Bounties, Vocal Tiers/Ghosts,
+// Shared Studio State Bridge (localStorage + Google Sheets 2-Way Sync)
+// Syncs Daily Rings, Weekly Rhythm, Activity Log, Trend Series,
+// Skipped Stages, Mascot Stage & Tour Map, Vocal Tiers/Ghosts,
 // and Song Phrase Heat-Maps + 8-Step Campaign across all apps.
 // ============================================================
 
@@ -9,7 +9,9 @@
   "use strict";
 
   const STUDIO_KEY = "musicStudioState_v1";
+  const SYNC_CONFIG_KEY = "musicStudioSyncConfig_v1";
   const SOLFEGE_PROGRESS_KEY = "solfegeTrainerProgress_v1";
+  const SOLFEGE_SETTINGS_KEY = "solfegeTrainerSettings_v2";
   const VOCAL_GOALS_KEY = "vocalTrainerGoals_v1";
   const SCORER_HISTORY_KEY = "pitchScorerHistory_v1";
 
@@ -30,6 +32,60 @@
     "Record a strong performance all the way through without stopping"
   ];
 
+  // 5-Venue Concert Tour World Map (connects all 3 pillars!)
+  const TOUR_VENUES = [
+    {
+      id: "v1",
+      num: 1,
+      name: "Bedroom Practice",
+      icon: "🏠",
+      earStages: [1, 2],
+      voiceGoals: ["g1"],
+      songSteps: [0],
+      subtitle: "2-Note Foundations · First Scales · With Bruno"
+    },
+    {
+      id: "v2",
+      num: 2,
+      name: "Coffeehouse Open Mic",
+      icon: "☕",
+      earStages: [3, 4, 5, 6],
+      voiceGoals: ["g2", "g3", "g4"],
+      songSteps: [1, 2],
+      subtitle: "3-Note Above Do · Major/Minor Scales · Instrumental"
+    },
+    {
+      id: "v3",
+      num: 3,
+      name: "Underground Jazz Club",
+      icon: "🎷",
+      earStages: [7, 8],
+      voiceGoals: ["g5"],
+      songSteps: [3],
+      subtitle: "Below Do · 5-Vowel Morph (C4–C5) · Bridges"
+    },
+    {
+      id: "v4",
+      num: 4,
+      name: "City Theater",
+      icon: "🎭",
+      earStages: [9, 10],
+      voiceGoals: ["g6", "g7"],
+      songSteps: [4, 5],
+      subtitle: "3-Note Chromatic · 100/110 BPM Runs · Words & Lines"
+    },
+    {
+      id: "v5",
+      num: 5,
+      name: "Sold-Out Arena",
+      icon: "🏟️",
+      earStages: [11, 12, 13],
+      voiceGoals: ["g8"],
+      songSteps: [6, 7],
+      subtitle: "4-Note All-12 Goal · Octave 110 BPM · Full Unstopped"
+    }
+  ];
+
   function getDateKey(date = new Date()) {
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -39,17 +95,20 @@
 
   function defaultState() {
     return {
-      daily: {},            // "YYYY-MM-DD": { ear: 0, voice: 0, song: 0 }
+      updatedAt: Date.now(),
+      daily: {},            // "YYYY-MM-DD": { ear, earRight, voice, voiceErrSum, voiceErrN, song, songBestPct }
+      log: [],              // [{ ts, date, pillar, title, metric, detail }] (up to 150 recent events)
       ear: {
         bestCombo: 0,
         bestSurvival: {},   // stageId -> best survival score
         nemesisCleared: 0,
-        goldCrowns: {}      // stageId -> true (cleared >= 92% at n=200)
+        goldCrowns: {},     // stageId -> true
+        skippedStages: {}   // stageId -> true
       },
       vocal: {
-        keyTiers: {},       // goalId -> { midi: { tier: "bronze"|"silver"|"gold", bestPct, bestErr } }
-        vowelLocks: {},     // midi -> true (Zero-Drift Lock)
-        ghostRuns: {}       // "preset-midi" -> { pct, err, points: [[t, m], ...] }
+        keyTiers: {},       // goalId -> { midi: { tier, bestPct, bestErr } }
+        vowelLocks: {},     // midi -> true
+        ghostRuns: {}       // "preset-midi" -> { pct, medianErr, points }
       },
       song: {
         activeSongName: "Risk It All",
@@ -67,12 +126,15 @@
       const parsed = JSON.parse(raw);
       const base = defaultState();
       return {
+        updatedAt: Number(parsed.updatedAt) || Date.now(),
         daily: parsed.daily && typeof parsed.daily === "object" ? parsed.daily : {},
+        log: Array.isArray(parsed.log) ? parsed.log : [],
         ear: {
           bestCombo: Number(parsed.ear?.bestCombo) || 0,
           bestSurvival: parsed.ear?.bestSurvival && typeof parsed.ear.bestSurvival === "object" ? parsed.ear.bestSurvival : {},
           nemesisCleared: Number(parsed.ear?.nemesisCleared) || 0,
-          goldCrowns: parsed.ear?.goldCrowns && typeof parsed.ear.goldCrowns === "object" ? parsed.ear.goldCrowns : {}
+          goldCrowns: parsed.ear?.goldCrowns && typeof parsed.ear.goldCrowns === "object" ? parsed.ear.goldCrowns : {},
+          skippedStages: parsed.ear?.skippedStages && typeof parsed.ear.skippedStages === "object" ? parsed.ear.skippedStages : {}
         },
         vocal: {
           keyTiers: parsed.vocal?.keyTiers && typeof parsed.vocal.keyTiers === "object" ? parsed.vocal.keyTiers : {},
@@ -93,31 +155,90 @@
     }
   }
 
-  function saveState(st) {
+  function saveState(st, { triggerAutoSync = false, logEntry = null } = {}) {
+    st.updatedAt = Date.now();
     try {
       localStorage.setItem(STUDIO_KEY, JSON.stringify(st));
     } catch {
-      // Ignore quota issues
+      // Ignore storage quota errors
+    }
+    if (triggerAutoSync) {
+      scheduleAutoPush(logEntry);
     }
   }
 
   function ensureToday(st) {
     const key = getDateKey();
     if (!st.daily[key]) {
-      st.daily[key] = { ear: 0, voice: 0, song: 0 };
+      st.daily[key] = { ear: 0, earRight: 0, voice: 0, voiceErrSum: 0, voiceErrN: 0, song: 0, songBestPct: null };
     }
-    return st.daily[key];
+    const d = st.daily[key];
+    if (typeof d.earRight !== "number") d.earRight = 0;
+    if (typeof d.voiceErrSum !== "number") d.voiceErrSum = 0;
+    if (typeof d.voiceErrN !== "number") d.voiceErrN = 0;
+    return d;
+  }
+
+  function appendLog(st, { pillar, title, metric, detail = "" }) {
+    const entry = {
+      ts: Date.now(),
+      date: getDateKey(),
+      pillar,
+      title,
+      metric,
+      detail
+    };
+    st.log.unshift(entry);
+    if (st.log.length > 150) st.log.pop();
+    return entry;
   }
 
   // --- Recorders called by the 3 trainers ---
-  function recordEarTrial({ count = 1, combo = 0, stageId = null, goldCrown = false } = {}) {
+  function recordEarTrial({ count = 1, isPerfect = false, combo = 0, stageId = null, goldCrown = false, stageLabel = "" } = {}) {
     const st = loadState();
     const today = ensureToday(st);
     today.ear += count;
+    if (isPerfect) today.earRight += count;
     if (combo > st.ear.bestCombo) st.ear.bestCombo = combo;
     if (stageId && goldCrown) st.ear.goldCrowns[stageId] = true;
-    saveState(st);
+
+    let logEntry = null;
+    // Log meaningful ear milestones (every 25 daily trials, big combo, or gold crown)
+    if (today.ear % 25 === 0) {
+      const pct = today.ear > 0 ? Math.round((today.earRight / today.ear) * 100) : 0;
+      logEntry = appendLog(st, {
+        pillar: "ear",
+        title: stageLabel ? `Ear Milestone · ${stageLabel}` : "Ear Training Block",
+        metric: `${pct}% (${today.ear} today)`,
+        detail: combo >= 5 ? `Active combo ${combo}×` : "Daily Ear ring progress"
+      });
+    } else if (goldCrown && stageId) {
+      logEntry = appendLog(st, {
+        pillar: "ear",
+        title: `Gold Crown Unlocked · ${stageLabel || stageId}`,
+        metric: "👑 ≥92%",
+        detail: "200-trial Gold Mastery"
+      });
+    }
+
+    saveState(st, { triggerAutoSync: Boolean(logEntry) || today.ear % 10 === 0, logEntry });
     return st;
+  }
+
+  function toggleStageSkipped(stageId) {
+    const st = loadState();
+    if (st.ear.skippedStages[stageId]) {
+      delete st.ear.skippedStages[stageId];
+    } else {
+      st.ear.skippedStages[stageId] = true;
+    }
+    saveState(st, { triggerAutoSync: true });
+    return Boolean(st.ear.skippedStages[stageId]);
+  }
+
+  function isStageSkipped(stageId) {
+    const st = loadState();
+    return Boolean(st.ear.skippedStages[stageId]);
   }
 
   function recordSurvivalScore(stageId, score) {
@@ -125,14 +246,28 @@
     const prev = st.ear.bestSurvival[stageId] || 0;
     const isPB = score > prev;
     if (isPB) st.ear.bestSurvival[stageId] = score;
-    saveState(st);
+    const logEntry = score >= 5
+      ? appendLog(st, {
+          pillar: "ear",
+          title: `3-Heart Survival (${stageId})`,
+          metric: `Score ${score}${isPB ? " PB!" : ""}`,
+          detail: isPB ? "New Personal Best" : `PB: ${Math.max(prev, score)}`
+        })
+      : null;
+    saveState(st, { triggerAutoSync: true, logEntry });
     return { isPB, best: Math.max(prev, score) };
   }
 
-  function recordNemesisCleared() {
+  function recordNemesisCleared(pairLabel = "") {
     const st = loadState();
     st.ear.nemesisCleared = (st.ear.nemesisCleared || 0) + 1;
-    saveState(st);
+    const logEntry = appendLog(st, {
+      pillar: "ear",
+      title: pairLabel ? `Nemesis Cleared · ${pairLabel}` : "Nemesis Bounty Cleared",
+      metric: "5/5 ✓",
+      detail: `Total bounties cleared: ${st.ear.nemesisCleared}`
+    });
+    saveState(st, { triggerAutoSync: true, logEntry });
     return st.ear.nemesisCleared;
   }
 
@@ -147,10 +282,14 @@
     return tier === "gold" ? 3 : tier === "silver" ? 2 : tier === "bronze" ? 1 : 0;
   }
 
-  function recordVoiceDrill({ goalId, midi, pct, medianErr = null, zeroDriftLock = false } = {}) {
+  function recordVoiceDrill({ goalId, midi, noteLabel = "", drillName = "", pct, medianErr = null, zeroDriftLock = false } = {}) {
     const st = loadState();
     const today = ensureToday(st);
     today.voice += 1;
+    if (medianErr !== null && Number.isFinite(medianErr)) {
+      today.voiceErrSum += medianErr;
+      today.voiceErrN += 1;
+    }
 
     let isNewPB = false;
     let newTier = computeVocalTier(pct, medianErr);
@@ -174,7 +313,14 @@
       st.vocal.vowelLocks[String(midi)] = true;
     }
 
-    saveState(st);
+    const logEntry = appendLog(st, {
+      pillar: "voice",
+      title: `${drillName || "Vocal Drill"}${noteLabel ? ` · ${noteLabel}` : ""}`,
+      metric: `${pct}%${medianErr !== null ? ` (${medianErr}¢)` : ""}`,
+      detail: zeroDriftLock ? "Zero-Drift Lock 🔒" : newTier === "gold" ? "Gold Key ★" : newTier ? `${newTier[0].toUpperCase() + newTier.slice(1)} tier` : ""
+    });
+
+    saveState(st, { triggerAutoSync: true, logEntry });
     return { isNewPB, tier: newTier };
   }
 
@@ -183,7 +329,6 @@
     const prev = st.vocal.ghostRuns[runKey];
     const isBetter = !prev || pct > prev.pct || (pct === prev.pct && medianErr !== null && (prev.medianErr === null || medianErr < prev.medianErr));
     if (isBetter && Array.isArray(points) && points.length > 0) {
-      // Compact downsample to keep localStorage tiny (~2KB per ghost)
       const compact = [];
       for (let i = 0; i < points.length; i += 2) {
         const m = points[i].smoothMidi ?? points[i].midi;
@@ -205,13 +350,17 @@
     return (name || "default_song").replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 48) || "default_song";
   }
 
-  function recordSongScore({ songName, fullPct, phrases = [], bridgeLow = 64, bridgeHigh = 67, isFullTake = true } = {}) {
+  function recordSongScore({ songName, fullPct, medianErr = null, phrases = [], bridgeLow = 64, bridgeHigh = 67, isFullTake = true } = {}) {
     const st = loadState();
     const today = ensureToday(st);
     today.song += 1;
+    if (today.songBestPct === null || fullPct > today.songBestPct) {
+      today.songBestPct = fullPct;
+    }
 
+    const cleanName = (songName || "Risk It All").replace(/\.[^.]+$/, "");
     const songKey = normalizeSongKey(songName);
-    if (songName) st.song.activeSongName = songName.replace(/\.[^.]+$/, "");
+    if (songName) st.song.activeSongName = cleanName;
 
     let fullDelta = null;
     if (isFullTake) {
@@ -245,7 +394,14 @@
       }
     });
 
-    saveState(st);
+    const logEntry = appendLog(st, {
+      pillar: "song",
+      title: `${cleanName}${isFullTake ? "" : " (Section)"}`,
+      metric: `${fullPct}%${medianErr !== null ? ` (${medianErr}¢)` : ""}`,
+      detail: fullDelta ? `+${fullDelta}% NEW PB!` : improvedPhrases.length > 0 ? `${improvedPhrases.length} phrase PB${improvedPhrases.length > 1 ? "s" : ""}` : `${phrases.length} phrases scored`
+    });
+
+    saveState(st, { triggerAutoSync: true, logEntry });
     return {
       songKey,
       fullDelta,
@@ -264,12 +420,141 @@
     const st = loadState();
     if (idx >= 0 && idx < st.song.campaign.length) {
       st.song.campaign[idx] = !st.song.campaign[idx];
-      saveState(st);
+      const logEntry = st.song.campaign[idx]
+        ? appendLog(st, {
+            pillar: "song",
+            title: `Campaign Step ${idx + 1} Cleared`,
+            metric: "✓ Seal",
+            detail: SONG_CAMPAIGN_STEPS[idx]
+          })
+        : null;
+      saveState(st, { triggerAutoSync: true, logEntry });
     }
     return st.song.campaign;
   }
 
-  // --- Weekly Rhythm & Flexible Streak Calculator ---
+  // --- Full Backup Export / Import & Google Sheets 2-Way Sync ---
+  function loadSyncConfig() {
+    try {
+      const p = JSON.parse(localStorage.getItem(SYNC_CONFIG_KEY) || "{}");
+      return {
+        url: typeof p.url === "string" ? p.url.trim() : "",
+        token: typeof p.token === "string" ? p.token.trim() : "",
+        autoSync: p.autoSync !== undefined ? Boolean(p.autoSync) : true,
+        lastSyncAt: Number(p.lastSyncAt) || null
+      };
+    } catch {
+      return { url: "", token: "", autoSync: true, lastSyncAt: null };
+    }
+  }
+
+  function saveSyncConfig(cfg) {
+    const next = {
+      url: (cfg.url || "").trim(),
+      token: (cfg.token || "").trim(),
+      autoSync: cfg.autoSync !== undefined ? Boolean(cfg.autoSync) : true,
+      lastSyncAt: cfg.lastSyncAt || loadSyncConfig().lastSyncAt || null
+    };
+    try { localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(next)); } catch {}
+    return next;
+  }
+
+  function exportFullBackup() {
+    const safeRead = (k, fallback) => {
+      try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+    };
+    return {
+      schemaVersion: 2,
+      exportedAt: Date.now(),
+      studioState: loadState(),
+      solfegeProgress: safeRead(SOLFEGE_PROGRESS_KEY, {}),
+      solfegeSettings: safeRead(SOLFEGE_SETTINGS_KEY, null),
+      vocalGoals: safeRead(VOCAL_GOALS_KEY, {}),
+      pitchScorerHistory: safeRead(SCORER_HISTORY_KEY, [])
+    };
+  }
+
+  function importFullBackup(bundle) {
+    if (!bundle || typeof bundle !== "object") {
+      throw new Error("Invalid backup file.");
+    }
+    if (bundle.studioState && typeof bundle.studioState === "object") {
+      localStorage.setItem(STUDIO_KEY, JSON.stringify(bundle.studioState));
+    }
+    if (bundle.solfegeProgress && typeof bundle.solfegeProgress === "object") {
+      localStorage.setItem(SOLFEGE_PROGRESS_KEY, JSON.stringify(bundle.solfegeProgress));
+    }
+    if (bundle.solfegeSettings && typeof bundle.solfegeSettings === "object") {
+      localStorage.setItem(SOLFEGE_SETTINGS_KEY, JSON.stringify(bundle.solfegeSettings));
+    }
+    if (bundle.vocalGoals && typeof bundle.vocalGoals === "object") {
+      localStorage.setItem(VOCAL_GOALS_KEY, JSON.stringify(bundle.vocalGoals));
+    }
+    if (Array.isArray(bundle.pitchScorerHistory)) {
+      localStorage.setItem(SCORER_HISTORY_KEY, JSON.stringify(bundle.pitchScorerHistory));
+    }
+  }
+
+  let autoPushTimer = null;
+  function scheduleAutoPush(logEntry = null) {
+    const cfg = loadSyncConfig();
+    if (!cfg.url || !cfg.autoSync) return;
+    if (autoPushTimer) clearTimeout(autoPushTimer);
+    autoPushTimer = setTimeout(() => {
+      pushToCloud(logEntry).catch(() => {});
+    }, 1500);
+  }
+
+  async function pushToCloud(logEntry = null) {
+    const cfg = loadSyncConfig();
+    if (!cfg.url) throw new Error("No Google Apps Script Web App URL configured.");
+
+    const payload = {
+      action: "push",
+      token: cfg.token,
+      backup: exportFullBackup(),
+      logEntry
+    };
+
+    // text/plain avoids CORS preflight OPTIONS on Google Apps Script Web Apps
+    const res = await fetch(cfg.url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data && data.error) throw new Error(data.error);
+
+    saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
+    return data;
+  }
+
+  async function pullFromCloud({ onlyIfNewer = false } = {}) {
+    const cfg = loadSyncConfig();
+    if (!cfg.url) throw new Error("No Google Apps Script Web App URL configured.");
+
+    const sep = cfg.url.includes("?") ? "&" : "?";
+    const url = `${cfg.url}${sep}action=pull&token=${encodeURIComponent(cfg.token || "")}`;
+    const res = await fetch(url, { method: "GET" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data && data.error) throw new Error(data.error);
+    if (!data || !data.backup) return { updated: false, reason: "Cloud sheet is empty yet." };
+
+    const localTs = loadState().updatedAt || 0;
+    const remoteTs = data.backup.studioState?.updatedAt || data.backup.exportedAt || 0;
+    if (onlyIfNewer && remoteTs <= localTs) {
+      saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
+      return { updated: false, reason: "Local device is already up to date." };
+    }
+
+    importFullBackup(data.backup);
+    saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
+    return { updated: true, remoteTs };
+  }
+
+  // --- Weekly Rhythm, Trends & Tour Map Snapshot ---
   function computeStreakInfo(st) {
     const todayDate = new Date();
     const isDayActive = (dateKey) => {
@@ -277,8 +562,7 @@
       return Boolean(d && (d.ear > 0 || d.voice > 0 || d.song > 0));
     };
 
-    // Weekly strip (Mon..Sun of current week)
-    const jsDay = todayDate.getDay(); // 0=Sun..6=Sat
+    const jsDay = todayDate.getDay();
     const mondayOffset = jsDay === 0 ? -6 : 1 - jsDay;
     const weekDays = [];
     const dayLabels = ["M", "T", "W", "T", "F", "S", "S"];
@@ -290,22 +574,15 @@
       const key = getDateKey(d);
       const active = isDayActive(key);
       if (active) activeThisWeek++;
-      weekDays.push({
-        label: dayLabels[i],
-        key,
-        active,
-        isToday: key === getDateKey(todayDate)
-      });
+      weekDays.push({ label: dayLabels[i], key, active, isToday: key === getDateKey(todayDate) });
     }
 
-    // Flexible streak (allows 1 automatic freeze day per 5 active days so life doesn't cause cliff churn)
     let streak = 0;
     let freezesUsed = 0;
-    let totalActiveEver = Object.keys(st.daily).filter(isDayActive).length;
+    const totalActiveEver = Object.keys(st.daily).filter(isDayActive).length;
     const earnedFreezes = Math.min(2, Math.floor(totalActiveEver / 5));
 
     const cursor = new Date(todayDate);
-    // If today isn't active yet, check starting from yesterday so streak isn't prematurely zeroed mid-day
     if (!isDayActive(getDateKey(cursor))) {
       cursor.setDate(cursor.getDate() - 1);
     }
@@ -331,53 +608,67 @@
     };
   }
 
-  // --- Full Cross-App Snapshot for Studio Hub ---
   function getStudioSnapshot() {
     const st = loadState();
     const today = ensureToday(st);
     const streakInfo = computeStreakInfo(st);
 
-    // 1) Read Solfege progress
+    // 1) Solfege progress (respecting skipped stages!)
     let solfegeRaw = {};
     try { solfegeRaw = JSON.parse(localStorage.getItem(SOLFEGE_PROGRESS_KEY) || "{}"); } catch {}
     let stagesMastered = 0;
+    let stagesSkipped = 0;
+    let highestClearedStage = 0;
     let goldCrowns = 0;
     let closestEarMission = null;
+    const stageStatusMap = {};
 
     for (let i = 1; i <= 13; i++) {
       const id = `stage-${i}`;
       const rec = solfegeRaw[id];
+      const skipped = Boolean(st.ear.skippedStages[id]);
       const n = Array.isArray(rec?.trials) ? rec.trials.length : 0;
       const right = Array.isArray(rec?.trials) ? rec.trials.filter(Boolean).length : 0;
       const pct = n > 0 ? Math.round((right / n) * 100) : 0;
-      if (rec?.mastered) stagesMastered++;
+      const mastered = Boolean(rec?.mastered);
+
+      stageStatusMap[i] = { id, mastered, skipped, n, pct };
+      if (mastered) {
+        stagesMastered++;
+        highestClearedStage = Math.max(highestClearedStage, i);
+      } else if (skipped) {
+        stagesSkipped++;
+      }
       if (st.ear.goldCrowns[id] || (n >= 200 && pct >= 92)) goldCrowns++;
-      if (!rec?.mastered && !closestEarMission) {
+      if (!mastered && !skipped && !closestEarMission) {
         closestEarMission = { stageNum: i, n, pct, remaining: Math.max(0, 200 - n) };
       }
     }
 
-    // 2) Read Vocal progress (merge legacy vocalTrainerGoals_v1 + new keyTiers)
+    // 2) Vocal progress
     let vocalLegacy = {};
     try { vocalLegacy = JSON.parse(localStorage.getItem(VOCAL_GOALS_KEY) || "{}"); } catch {}
-    const totalVocalKeys = 8 * 7 + 13; // 7 goals × 8 keys + Goal 5 × 13 keys = 69 keys
+    const totalVocalKeys = 8 * 7 + 13;
     let vocalPassed = 0;
     let vocalGold = 0;
+    const vocalGoalCounts = {};
 
     for (let g = 1; g <= 8; g++) {
       const gid = `g${g}`;
       const legacySet = new Set(Array.isArray(vocalLegacy[gid]) ? vocalLegacy[gid].map(String) : []);
       const tierMap = st.vocal.keyTiers[gid] || {};
       const allKeys = new Set([...legacySet, ...Object.keys(tierMap)]);
+      let gPassed = 0;
       allKeys.forEach((k) => {
         const t = tierMap[k]?.tier;
-        if (t === "gold") { vocalGold++; vocalPassed++; }
-        else if (t === "silver" || legacySet.has(k)) { vocalPassed++; }
+        if (t === "gold") { vocalGold++; vocalPassed++; gPassed++; }
+        else if (t === "silver" || legacySet.has(k)) { vocalPassed++; gPassed++; }
       });
+      vocalGoalCounts[gid] = { passed: gPassed, total: g === 5 ? 13 : 8 };
     }
     const vowelLocksCount = Object.keys(st.vocal.vowelLocks).length;
 
-    // 3) Read Song progress
+    // 3) Song progress
     let songHistory = [];
     try { songHistory = JSON.parse(localStorage.getItem(SCORER_HISTORY_KEY) || "[]"); } catch {}
     const songKeys = Object.keys(st.song.phraseBest);
@@ -387,12 +678,10 @@
     const totalPhrases = phraseEntries.length;
     const greenPhrases = phraseEntries.filter((p) => p.bestPct >= 85).length;
     const goldPhrases = phraseEntries.filter((p) => p.bestPct >= 93).length;
-    const worstPhrase = phraseEntries
-      .filter((p) => p.bestPct < 85)
-      .sort((a, b) => a.bestPct - b.bestPct)[0] || null;
+    const worstPhrase = phraseEntries.filter((p) => p.bestPct < 85).sort((a, b) => a.bestPct - b.bestPct)[0] || null;
     const campaignDone = st.song.campaign.filter(Boolean).length;
 
-    // 4) Daily ring percentages
+    // 4) Daily rings
     const rings = {
       ear:   { current: today.ear,   target: DAILY_TARGETS.ear,   pct: Math.min(100, Math.round((today.ear / DAILY_TARGETS.ear) * 100)) },
       voice: { current: today.voice, target: DAILY_TARGETS.voice, pct: Math.min(100, Math.round((today.voice / DAILY_TARGETS.voice) * 100)) },
@@ -400,13 +689,79 @@
     };
     const closedRings = [rings.ear, rings.voice, rings.song].filter((r) => r.pct >= 100).length;
 
-    // 5) Compute Living Stage visual levels (0..4)
-    const earStageLevel = stagesMastered >= 10 ? 4 : stagesMastered >= 5 ? 3 : stagesMastered >= 2 ? 2 : (stagesMastered >= 1 || today.ear > 0) ? 1 : 0;
+    // 5) Stage Visual Levels (Ear uses highest mastered stage so skipping early stages still rewards mastering harder ones!)
+    const earStageLevel = highestClearedStage >= 11 ? 4 : highestClearedStage >= 7 ? 3 : highestClearedStage >= 3 ? 2 : (highestClearedStage >= 1 || today.ear > 0) ? 1 : 0;
     const voiceStageLevel = vocalPassed >= 35 ? 4 : vocalPassed >= 16 ? 3 : vocalPassed >= 6 ? 2 : (vocalPassed >= 1 || today.voice > 0) ? 1 : 0;
     const songProgressFrac = totalPhrases > 0
       ? Math.max(greenPhrases / totalPhrases, campaignDone / 8)
       : campaignDone / 8;
     const crowdLevel = songProgressFrac >= 0.85 ? 4 : songProgressFrac >= 0.5 ? 3 : songProgressFrac >= 0.2 ? 2 : (songProgressFrac > 0 || today.song > 0 || songHistory.length > 0) ? 1 : 0;
+
+    // 6) 5-Venue Concert Tour Map progress
+    const tourVenues = TOUR_VENUES.map((v) => {
+      const earDone = v.earStages.filter((num) => stageStatusMap[num]?.mastered || stageStatusMap[num]?.skipped).length;
+      const earTotal = v.earStages.length;
+
+      let vPassed = 0, vTotal = 0;
+      v.voiceGoals.forEach((gid) => {
+        vPassed += vocalGoalCounts[gid]?.passed || 0;
+        vTotal += vocalGoalCounts[gid]?.total || 8;
+      });
+
+      const songDone = v.songSteps.filter((idx) => st.song.campaign[idx]).length;
+      const songTotal = v.songSteps.length;
+
+      const pct = Math.round(
+        ((earDone / Math.max(1, earTotal)) * 0.4 +
+         (vPassed / Math.max(1, vTotal)) * 0.3 +
+         (songDone / Math.max(1, songTotal)) * 0.3) * 100
+      );
+      const cleared = pct >= 85;
+      return {
+        ...v,
+        earDone,
+        earTotal,
+        voiceDone: vPassed,
+        voiceTotal: vTotal,
+        songDone,
+        songTotal,
+        pct,
+        cleared
+      };
+    });
+
+    // Mascot stands at the first venue that isn't cleared yet (or the Sold-Out Arena!)
+    let currentVenueIdx = tourVenues.findIndex((v) => !v.cleared);
+    if (currentVenueIdx === -1) currentVenueIdx = tourVenues.length - 1;
+
+    // 7) Trend Series (last 14 active days + completed 200-trial runs + song takes)
+    const sortedDates = Object.keys(st.daily).sort();
+    const earTrend = sortedDates
+      .filter((d) => st.daily[d].ear > 0)
+      .slice(-14)
+      .map((d) => ({
+        label: d.slice(5),
+        value: Math.round(((st.daily[d].earRight || 0) / st.daily[d].ear) * 100),
+        count: st.daily[d].ear
+      }));
+
+    const voiceTrend = sortedDates
+      .filter((d) => st.daily[d].voiceErrN > 0)
+      .slice(-14)
+      .map((d) => ({
+        label: d.slice(5),
+        value: Math.round(st.daily[d].voiceErrSum / st.daily[d].voiceErrN),
+        count: st.daily[d].voice
+      }));
+
+    const songTrend = [...songHistory]
+      .reverse()
+      .slice(-14)
+      .map((h, idx) => ({
+        label: `T${idx + 1}`,
+        value: Number(h.inTunePct) || 0,
+        err: h.medianAbsErr
+      }));
 
     return {
       state: st,
@@ -415,6 +770,8 @@
       streakInfo,
       ear: {
         stagesMastered,
+        stagesSkipped,
+        highestClearedStage,
         goldCrowns,
         bestCombo: st.ear.bestCombo,
         nemesisCleared: st.ear.nemesisCleared,
@@ -438,6 +795,16 @@
         campaignTotal: SONG_CAMPAIGN_STEPS.length,
         takesSaved: songHistory.length,
         crowdLevel
+      },
+      tour: {
+        venues: tourVenues,
+        currentVenueIdx
+      },
+      trends: {
+        earTrend,
+        voiceTrend,
+        songTrend,
+        log: st.log
       }
     };
   }
@@ -445,8 +812,11 @@
   global.StudioState = {
     DAILY_TARGETS,
     SONG_CAMPAIGN_STEPS,
+    TOUR_VENUES,
     loadState,
     recordEarTrial,
+    toggleStageSkipped,
+    isStageSkipped,
     recordSurvivalScore,
     recordNemesisCleared,
     computeVocalTier,
@@ -457,6 +827,12 @@
     recordSongScore,
     getSongPhraseMap,
     toggleCampaignStep,
+    loadSyncConfig,
+    saveSyncConfig,
+    exportFullBackup,
+    importFullBackup,
+    pushToCloud,
+    pullFromCloud,
     getStudioSnapshot
   };
 })(typeof window !== "undefined" ? window : globalThis);

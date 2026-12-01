@@ -1190,7 +1190,9 @@ function handleConfirm() {
             rec.confusions[nemesisPairKey] = Math.max(0, rec.confusions[nemesisPairKey] - 2);
             saveProgress();
           }
-          if (window.StudioState) window.StudioState.recordNemesisCleared();
+          if (window.StudioState) {
+            window.StudioState.recordNemesisCleared(`${getSolfegeName(na)}↔${getSolfegeName(nb)}`);
+          }
           if (navigator.vibrate) navigator.vibrate([20, 40, 25]);
         }
       } else {
@@ -1216,10 +1218,13 @@ function handleConfirm() {
 
   // Sync to Studio Hub daily ring & stats
   if (window.StudioState) {
+    const activeSt = getActiveStage();
     window.StudioState.recordEarTrial({
       count: 1,
+      isPerfect,
       combo: currentCombo,
       stageId: settings.activeStageId,
+      stageLabel: activeSt ? `Stage ${activeSt.num}` : "Custom",
       goldCrown: earnedGoldCrown
     });
   }
@@ -1734,9 +1739,11 @@ function renderStagesModal() {
 
     stageList.forEach((st) => {
       const m = computeProgressMetrics(st.id);
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = `stage-item${settings.activeStageId === st.id ? " is-current" : ""}`;
+      const isSkipped = window.StudioState ? window.StudioState.isStageSkipped(st.id) : false;
+      const item = document.createElement("div");
+      item.role = "button";
+      item.tabIndex = 0;
+      item.className = `stage-item${settings.activeStageId === st.id ? " is-current" : ""}${isSkipped && !m.mastered ? " is-skipped" : ""}`;
 
       let statText = "Not started";
       if (m.mastered) {
@@ -1749,6 +1756,8 @@ function renderStagesModal() {
         } else {
           statText = "★ Mastered";
         }
+      } else if (isSkipped) {
+        statText = "Skipped ⏭";
       } else if (m.n > 0) {
         statText = `${m.n}/${GOAL_TRIALS} · ${m.pct}%`;
       }
@@ -1759,12 +1768,44 @@ function renderStagesModal() {
       item.innerHTML = `
         <div class="stage-item-top">
           <span class="stage-item-title">Stage ${st.num}: ${st.name}</span>
-          <span class="stage-item-stat${m.mastered ? " is-mastered" : ""}">${statText}</span>
+          <span class="stage-item-stat${m.mastered ? " is-mastered" : isSkipped ? " is-skipped" : ""}">${statText}</span>
         </div>
-        <div class="stage-item-desc">${st.description}</div>
+        <div class="stage-item-bottom">
+          <span class="stage-item-desc">${st.description}</span>
+          ${!m.mastered ? `<button type="button" class="stage-skip-btn">${isSkipped ? "Unskip" : "Skip ⏭"}</button>` : ""}
+        </div>
         <div class="progress-track"><div class="progress-fill${isPassing ? " is-passing" : ""}" style="width: ${barWidth}%"></div></div>
       `;
+
+      const skipBtn = item.querySelector(".stage-skip-btn");
+      if (skipBtn && window.StudioState) {
+        skipBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const nowSkipped = window.StudioState.toggleStageSkipped(st.id);
+          // If user skipped their active stage, auto-advance to next unskipped & unmastered stage
+          if (nowSkipped && settings.activeStageId === st.id) {
+            const nextStage = STAGES.find((cand) => {
+              const cm = computeProgressMetrics(cand.id);
+              return !cm.mastered && !window.StudioState.isStageSkipped(cand.id);
+            });
+            if (nextStage) {
+              settings.activeStageId = nextStage.id;
+              saveSettings();
+              generateSequence({ forceModulate: true });
+            }
+          }
+          renderStagesModal();
+          renderHeaderAndBanner();
+        });
+      }
+
       item.addEventListener("click", () => selectStage(st.id));
+      item.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectStage(st.id);
+        }
+      });
       group.appendChild(item);
     });
 

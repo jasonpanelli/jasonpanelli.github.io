@@ -378,6 +378,8 @@
       drillRes = window.StudioState.recordVoiceDrill({
         goalId: preset.goalId,
         midi: root,
+        noteLabel: PE.midiToDisplayName(root),
+        drillName: preset.title,
         pct: score.overallPct,
         medianErr: score.medianAbsErr
       });
@@ -620,6 +622,8 @@
       window.StudioState.recordVoiceDrill({
         goalId: "g5",
         midi: targetMidi,
+        noteLabel: PE.midiToDisplayName(targetMidi),
+        drillName: "5-Vowel Morph",
         pct: inZonePct,
         medianErr: maxDev !== null ? Math.round(maxDev * 0.5) : null,
         zeroDriftLock
@@ -908,6 +912,8 @@
       window.StudioState.recordVoiceDrill({
         goalId: preset.goalId,
         midi: root,
+        noteLabel: PE.midiToDisplayName(root),
+        drillName: `${preset.title} (${runBpm} BPM)`,
         pct: score.overallPct,
         medianErr: score.medianAbsErr
       });
