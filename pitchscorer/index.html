@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Song Pitch Scorer</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="../shared/pitch-engine.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-title-row">
+          <h1>Song Pitch Scorer</h1>
+          <span class="badge badge-info">100% Local Audio</span>
+        </div>
+        <div class="brand-sub">Compare Logic Pro bounces or live mic takes against an isolated reference vocal</div>
+      </div>
+      <div class="header-actions">
+        <button id="open-history-btn" class="icon-btn" type="button" title="Take History" aria-label="Take history">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+        </button>
+        <button id="open-settings-btn" class="icon-btn" type="button" title="Scoring Settings" aria-label="Settings">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode Tabs -->
+    <nav class="mode-tabs" role="tablist">
+      <button type="button" class="mode-tab active" data-mode="bounce" role="tab" aria-selected="true">Logic Pro Bounce Mode</button>
+      <button type="button" class="mode-tab" data-mode="live" role="tab" aria-selected="false">Live Mic Loop Mode</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- Track Loader Grid (Shared Reference + Mode-specific Input) -->
+      <section class="card">
+        <div class="card-header-row">
+          <div>
+            <div class="card-title">1. Reference Vocal (Ground Truth)</div>
+            <div class="card-sub">Load isolated Bruno Mars vocal once — or re-import saved pitch JSON</div>
+          </div>
+          <div class="header-mini-actions">
+            <button id="export-ref-btn" class="btn btn-ghost btn-xs hidden" type="button" title="Save extracted pitch map so you don't have to re-analyze next time">Export Pitch JSON</button>
+          </div>
+        </div>
+
+        <div class="drop-row">
+          <label class="file-drop" id="ref-drop">
+            <input type="file" id="ref-file-input" accept="audio/*,.json" />
+            <span class="fd-title" id="ref-file-label">Drop Reference Vocal (.wav / .m4a / .mp3) or Pitch .json</span>
+            <span class="fd-meta" id="ref-file-meta">Not loaded</span>
+          </label>
+        </div>
+
+        <div id="ref-progress-wrap" class="progress-wrap hidden">
+          <div class="progress-label-row">
+            <span id="ref-progress-text">Extracting reference pitch…</span>
+            <span id="ref-progress-pct">0%</span>
+          </div>
+          <div class="progress-track"><div id="ref-progress-fill" class="progress-fill"></div></div>
+        </div>
+      </section>
+
+      <!-- MODE A: Logic Pro Bounce Upload -->
+      <section id="panel-bounce" class="card">
+        <div class="card-header-row">
+          <div>
+            <div class="card-title">2. Your Vocal Bounce (Logic Pro)</div>
+            <div class="card-sub">Bounce your dry vocal track on the same timeline start bar</div>
+          </div>
+        </div>
+
+        <label class="file-drop" id="user-drop">
+          <input type="file" id="user-file-input" accept="audio/*" />
+          <span class="fd-title" id="user-file-label">Drop Your Vocal Take (.wav / .m4a / .mp3)</span>
+          <span class="fd-meta" id="user-file-meta">Not loaded</span>
+        </label>
+
+        <div id="user-progress-wrap" class="progress-wrap hidden">
+          <div class="progress-label-row">
+            <span id="user-progress-text">Analyzing your vocal take…</span>
+            <span id="user-progress-pct">0%</span>
+          </div>
+          <div class="progress-track"><div id="user-progress-fill" class="progress-fill"></div></div>
+        </div>
+      </section>
+
+      <!-- MODE B: Live Mic Loop Practice -->
+      <section id="panel-live" class="card hidden">
+        <div class="card-header-row">
+          <div>
+            <div class="card-title">2. Live Mic Practice (Use Headphones)</div>
+            <div class="card-sub">Sing along with instrumental + adjustable reference vocal blend, scored automatically</div>
+          </div>
+        </div>
+
+        <label class="file-drop compact" id="inst-drop">
+          <input type="file" id="inst-file-input" accept="audio/*" />
+          <span class="fd-title" id="inst-file-label">Optional: Load Instrumental Stem (.wav / .m4a / .mp3)</span>
+          <span class="fd-meta" id="inst-file-meta">Not loaded</span>
+        </label>
+
+        <div class="live-controls-grid">
+          <div class="ctrl-block">
+            <div class="ctrl-label-row">
+              <span>Reference Vocal Blend</span>
+              <strong id="blend-val-label">0% (Instrumental Only)</strong>
+            </div>
+            <input id="vocal-blend-slider" type="range" min="0" max="100" step="5" value="0" class="range-input" />
+          </div>
+
+          <div class="ctrl-block">
+            <div class="ctrl-label-row">
+              <span>Section Window (Start → End)</span>
+              <strong id="section-dur-label">0:00 → 0:15</strong>
+            </div>
+            <div class="time-inputs-row">
+              <div class="time-field">
+                <label for="loop-start-input">Start (s)</label>
+                <input id="loop-start-input" type="number" min="0" step="0.5" value="0" class="num-input" />
+              </div>
+              <div class="time-field">
+                <label for="loop-end-input">End (s)</label>
+                <input id="loop-end-input" type="number" min="1" step="0.5" value="15" class="num-input" />
+              </div>
+              <div class="time-field">
+                <label for="live-speed-select">Speed</label>
+                <select id="live-speed-select" class="select-input sm">
+                  <option value="1">100%</option>
+                  <option value="0.9">90%</option>
+                  <option value="0.8">80%</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="live-preview-btn" class="btn btn-secondary" type="button" disabled>▶ Preview Section</button>
+          <button id="live-record-btn" class="btn btn-record" type="button" disabled>● Record & Score Section</button>
+        </div>
+
+        <div id="live-rec-banner" class="live-status-bar hidden">
+          <div class="live-status-left">
+            <span class="rec-dot"></span>
+            <span id="live-rec-text">Recording section…</span>
+          </div>
+          <div class="mic-meter-track"><div id="live-mic-fill" class="mic-meter-fill"></div></div>
+        </div>
+      </section>
+
+      <div id="error-banner" class="error-banner hidden"></div>
+
+      <!-- ==================== SCORECARD & OVERLAY ==================== -->
+      <section id="results-section" class="results-stack hidden">
+        <!-- KPI Summary -->
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <div class="card-title">Pitch Scorecard</div>
+              <div id="score-meta-line" class="card-sub">Tolerance ±25¢ · Timing ±120ms · Vibrato smoothed</div>
+            </div>
+            <button id="save-take-btn" class="btn btn-primary btn-xs" type="button">★ Save Take</button>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span id="kpi-intune" class="kpi-value is-good">—</span>
+              <span class="kpi-label">In-Tune %</span>
+            </div>
+            <div class="kpi-card">
+              <span id="kpi-close" class="kpi-value">—</span>
+              <span class="kpi-label">Close or Better</span>
+            </div>
+            <div class="kpi-card">
+              <span id="kpi-mederr" class="kpi-value">—</span>
+              <span class="kpi-label">Median Error</span>
+            </div>
+            <div class="kpi-card">
+              <span id="kpi-bias" class="kpi-value">—</span>
+              <span class="kpi-label">Sharp / Flat Bias</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Pitch Overlay Canvas + Playback Mixer -->
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <div id="overlay-title" class="card-title">Pitch Overlay — Full Take</div>
+              <div class="legend-row">
+                <span class="leg-item"><i class="dot dot-ref"></i>Reference</span>
+                <span class="leg-item"><i class="dot dot-good"></i>On Pitch</span>
+                <span class="leg-item"><i class="dot dot-close"></i>Close</span>
+                <span class="leg-item"><i class="dot dot-off"></i>Off</span>
+                <span class="leg-item"><i class="dot dot-bridge"></i>Bridge</span>
+              </div>
+            </div>
+            <button id="reset-zoom-btn" class="btn btn-ghost btn-xs hidden" type="button">Show Full Song</button>
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="overlay-canvas" width="900" height="300"></canvas>
+          </div>
+
+          <!-- Phrase / Take Playback Bar -->
+          <div class="mixer-bar">
+            <button id="play-window-btn" class="btn btn-primary btn-sm" type="button">▶ Play Selection</button>
+            <button id="use-in-live-btn" class="btn btn-secondary btn-sm" type="button" title="Send this phrase window to Live Mic Loop Mode">Loop in Live Mode</button>
+            <div class="mixer-toggles">
+              <label class="chk-pill"><input type="checkbox" id="mix-ref-chk" checked /> Ref</label>
+              <label class="chk-pill"><input type="checkbox" id="mix-user-chk" checked /> Me</label>
+              <label class="chk-pill"><input type="checkbox" id="mix-inst-chk" /> Inst</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phrase-by-Phrase Breakdown -->
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <div class="card-title">Phrase-by-Phrase Breakdown</div>
+              <div class="card-sub">Tap any phrase to zoom the pitch overlay and listen back</div>
+            </div>
+            <div class="mini-seg" id="phrase-sort-control">
+              <button type="button" class="mini-seg-btn active" data-sort="time">Order</button>
+              <button type="button" class="mini-seg-btn" data-sort="worst">Worst First</button>
+            </div>
+          </div>
+          <div id="phrases-list" class="phrases-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Take History Modal -->
+  <div id="history-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="history-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="history-title">Saved Take History</h2>
+          <p class="modal-subtitle">Track pitch accuracy across takes</p>
+        </div>
+        <button id="close-history-btn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="history-list" class="history-list"></div>
+        <div class="modal-footer-row">
+          <button id="clear-history-btn" class="btn btn-danger-ghost btn-sm" type="button">Clear History</button>
+          <button id="done-history-btn" class="btn btn-primary btn-sm" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="settings-title">Pitch Scoring Settings</h2>
+          <p class="modal-subtitle">Changes re-score instantly without re-extracting audio</p>
+        </div>
+        <button id="close-settings-btn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">In-Tune Threshold</span>
+            <span id="set-tol-label" class="setting-hint">±25¢</span>
+          </div>
+          <div class="segmented-control cols-3" id="set-tol-control">
+            <button type="button" class="seg-btn" data-tol="20">Strict ±20¢</button>
+            <button type="button" class="seg-btn active" data-tol="25">Target ±25¢</button>
+            <button type="button" class="seg-btn" data-tol="35">Relaxed ±35¢</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Timing Alignment Window</span>
+            <span id="set-time-label" class="setting-hint">±120 ms</span>
+          </div>
+          <div class="segmented-control cols-3" id="set-time-control">
+            <button type="button" class="seg-btn" data-time="80">Tight ±80ms</button>
+            <button type="button" class="seg-btn active" data-time="120">Normal ±120ms</button>
+            <button type="button" class="seg-btn" data-time="180">Loose ±180ms</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Vocal Bridge Shading Band</span>
+            <span id="set-bridge-label" class="setting-hint">E4 – G4</span>
+          </div>
+          <div class="bridge-select-row">
+            <select id="set-bridge-low" class="select-input"></select>
+            <span class="bridge-to">to</span>
+            <select id="set-bridge-high" class="select-input"></select>
+          </div>
+        </div>
+
+        <label class="toggle-row">
+          <div>
+            <span class="toggle-title">Octave-Folded Scoring</span>
+            <span class="toggle-sub">Allow singing an octave below the reference vocal</span>
+          </div>
+          <input type="checkbox" id="set-octave-fold" />
+        </label>
+
+        <label class="toggle-row">
+          <div>
+            <span class="toggle-title">Vibrato Smoothing (Recommended)</span>
+            <span class="toggle-sub">Median-smooth vibrato oscillations before scoring</span>
+          </div>
+          <input type="checkbox" id="set-vibrato-smooth" checked />
+        </label>
+
+        <label class="toggle-row">
+          <div>
+            <span class="toggle-title">Blind Live Recording</span>
+            <span class="toggle-sub">Hide live pitch text while singing in Live Mic Mode</span>
+          </div>
+          <input type="checkbox" id="set-blind-live" checked />
+        </label>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Live Mic Latency Trim</span>
+            <span id="set-latency-label" class="setting-hint">70 ms</span>
+          </div>
+          <input id="set-latency-slider" type="range" min="0" max="220" step="10" value="70" class="range-input" />
+        </div>
+
+        <div class="modal-footer-row">
+          <span></span>
+          <button id="done-settings-btn" class="btn btn-primary btn-sm" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

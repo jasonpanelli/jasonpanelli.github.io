@@ -1,0 +1,1002 @@
+// ============================================================
+// Song Pitch Scorer — Logic Pro Bounce Mode + Live Mic Loop Mode
+// Uses shared/pitch-engine.js (YIN pitch extraction & scoring)
+// ============================================================
+
+(function () {
+  "use strict";
+
+  const PE = window.PitchEngine;
+  const SETTINGS_KEY = "pitchScorerSettings_v1";
+  const HISTORY_KEY = "pitchScorerHistory_v1";
+
+  let settings = loadSettings();
+  let takeHistory = loadHistory();
+
+  // --- Audio & Analysis State ---
+  let audioCtx = null;
+  let activeMode = "bounce"; // "bounce" | "live"
+
+  let refAudioBuffer = null;
+  let refFileUrl = null;
+  let refPoints = null;      // Array of { t, midi, smoothMidi }
+  let refDuration = 0;
+  let refName = "";
+
+  let instAudioBuffer = null;
+  let instFileUrl = null;
+  let userAudioBuffer = null;
+  let userPoints = null;
+  let userName = "";
+  let userStartOffsetSec = 0; // Non-zero when recording a loop section starting at t > 0
+
+  let currentScore = null;
+  let selectedPhraseIdx = null; // null = full take, or index into currentScore.phrases
+  let phraseSort = "time";      // "time" | "worst"
+
+  // Playback / Recording
+  const recorder = new PE.RawMicRecorder();
+  let activePlaybackSources = [];
+  let activeAudioElements = [];
+  let isPlayingSelection = false;
+  let isLiveRecording = false;
+  let liveTimers = [];
+  let liveSpeed = 1.0;
+
+  // --- Storage ---
+  function loadSettings() {
+    try {
+      const p = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+      return {
+        inTuneCents: [20, 25, 35].includes(p.inTuneCents) ? p.inTuneCents : 25,
+        timingMs: [80, 120, 180].includes(p.timingMs) ? p.timingMs : 120,
+        bridgeLow: Number.isInteger(p.bridgeLow) ? p.bridgeLow : 64,
+        bridgeHigh: Number.isInteger(p.bridgeHigh) ? p.bridgeHigh : 67,
+        octaveFolded: Boolean(p.octaveFolded),
+        vibratoSmooth: p.vibratoSmooth !== undefined ? Boolean(p.vibratoSmooth) : true,
+        blindLive: p.blindLive !== undefined ? Boolean(p.blindLive) : true,
+        latencyMs: Number.isFinite(p.latencyMs) ? p.latencyMs : 70
+      };
+    } catch {
+      return {
+        inTuneCents: 25,
+        timingMs: 120,
+        bridgeLow: 64,
+        bridgeHigh: 67,
+        octaveFolded: false,
+        vibratoSmooth: true,
+        blindLive: true,
+        latencyMs: 70
+      };
+    }
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+  }
+
+  function loadHistory() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveHistory() {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(takeHistory)); } catch {}
+  }
+
+  // --- Helpers ---
+  function getAudioCtx() {
+    if (!audioCtx || audioCtx.state === "closed") {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  function formatTime(sec) {
+    const s = Math.max(0, sec);
+    const mins = Math.floor(s / 60);
+    const rem = Math.floor(s % 60);
+    return `${mins}:${rem < 10 ? "0" : ""}${rem}`;
+  }
+
+  function formatTimePrecise(sec) {
+    const s = Math.max(0, sec);
+    const mins = Math.floor(s / 60);
+    const rem = (s % 60).toFixed(1).padStart(4, "0");
+    return `${mins}:${rem}`;
+  }
+
+  function showError(msg) {
+    const el = document.getElementById("error-banner");
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+    } else {
+      el.classList.remove("hidden");
+      el.textContent = msg;
+    }
+  }
+
+  function stopPlayback() {
+    activePlaybackSources.forEach((s) => {
+      try { s.stop(); } catch {}
+    });
+    activePlaybackSources = [];
+    activeAudioElements.forEach((el) => {
+      try { el.pause(); } catch {}
+    });
+    activeAudioElements = [];
+    liveTimers.forEach((t) => clearTimeout(t));
+    liveTimers = [];
+    isPlayingSelection = false;
+    const playBtn = document.getElementById("play-window-btn");
+    if (playBtn) playBtn.textContent = "▶ Play Selection";
+    const prevBtn = document.getElementById("live-preview-btn");
+    if (prevBtn) prevBtn.textContent = "▶ Preview Section";
+  }
+
+  // --- File Decoding & Pitch Extraction ---
+  async function decodeAudioFile(file) {
+    const arrayBuf = await file.arrayBuffer();
+    const ctx = getAudioCtx();
+    return await ctx.decodeAudioData(arrayBuf.slice(0));
+  }
+
+  async function handleRefFile(file) {
+    if (!file) return;
+    showError("");
+    stopPlayback();
+
+    const drop = document.getElementById("ref-drop");
+    const label = document.getElementById("ref-file-label");
+    const meta = document.getElementById("ref-file-meta");
+    const progWrap = document.getElementById("ref-progress-wrap");
+    const progFill = document.getElementById("ref-progress-fill");
+    const progPct = document.getElementById("ref-progress-pct");
+
+    try {
+      if (file.name.toLowerCase().endsWith(".json")) {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (!Array.isArray(data.points) || data.points.length === 0) {
+          throw new Error("Invalid pitch JSON format.");
+        }
+        refAudioBuffer = null;
+        refPoints = data.points;
+        refDuration = data.duration || data.points[data.points.length - 1].t;
+        refName = data.name || file.name;
+        drop.classList.add("is-loaded");
+        label.textContent = `✓ ${refName} (Pitch JSON)`;
+        meta.textContent = `${formatTime(refDuration)} · ${refPoints.filter((p) => p.midi !== null).length} voiced frames`;
+        document.getElementById("export-ref-btn").classList.remove("hidden");
+      } else {
+        progWrap.classList.remove("hidden");
+        progFill.style.width = "5%";
+        progPct.textContent = "Decoding…";
+
+        refAudioBuffer = await decodeAudioFile(file);
+        if (refFileUrl) URL.revokeObjectURL(refFileUrl);
+        refFileUrl = URL.createObjectURL(file);
+        refDuration = refAudioBuffer.duration;
+        refName = file.name;
+
+        refPoints = await PE.extractPitchContour(refAudioBuffer, {
+          hopMs: 20,
+          smoothRadius: 2,
+          onProgress: (p) => {
+            const pct = Math.round(p * 100);
+            progFill.style.width = `${pct}%`;
+            progPct.textContent = `${pct}%`;
+          }
+        });
+
+        progWrap.classList.add("hidden");
+        drop.classList.add("is-loaded");
+        label.textContent = `✓ ${file.name}`;
+        const voicedCount = refPoints.filter((p) => (p.smoothMidi ?? p.midi) !== null).length;
+        meta.textContent = `${formatTime(refDuration)} · ${voicedCount} voiced frames ready`;
+        document.getElementById("export-ref-btn").classList.remove("hidden");
+      }
+
+      // Auto-populate sensible Live Mode section window
+      const endInput = document.getElementById("loop-end-input");
+      if (Number(endInput.value) > refDuration || Number(endInput.value) === 15) {
+        endInput.value = String(Math.min(15, Math.max(4, Math.floor(refDuration))));
+        updateSectionDurationLabel();
+      }
+      updateLiveButtonsState();
+
+      if (userPoints) {
+        runScoring();
+      }
+    } catch (err) {
+      progWrap.classList.add("hidden");
+      showError(`Could not load reference file: ${err.message || err}`);
+    }
+  }
+
+  async function handleUserFile(file) {
+    if (!file) return;
+    showError("");
+    stopPlayback();
+
+    const drop = document.getElementById("user-drop");
+    const label = document.getElementById("user-file-label");
+    const meta = document.getElementById("user-file-meta");
+    const progWrap = document.getElementById("user-progress-wrap");
+    const progFill = document.getElementById("user-progress-fill");
+    const progPct = document.getElementById("user-progress-pct");
+
+    try {
+      progWrap.classList.remove("hidden");
+      progFill.style.width = "5%";
+      progPct.textContent = "Decoding…";
+
+      userAudioBuffer = await decodeAudioFile(file);
+      userName = file.name;
+      userStartOffsetSec = 0;
+
+      userPoints = await PE.extractPitchContour(userAudioBuffer, {
+        hopMs: 20,
+        smoothRadius: 2,
+        onProgress: (p) => {
+          const pct = Math.round(p * 100);
+          progFill.style.width = `${pct}%`;
+          progPct.textContent = `${pct}%`;
+        }
+      });
+
+      progWrap.classList.add("hidden");
+      drop.classList.add("is-loaded");
+      label.textContent = `✓ ${file.name}`;
+      meta.textContent = `${formatTime(userAudioBuffer.duration)} · analyzed`;
+
+      if (refPoints) {
+        selectedPhraseIdx = null;
+        runScoring();
+      } else {
+        showError("Now load your Reference Vocal (Step 1) to score this take.");
+      }
+    } catch (err) {
+      progWrap.classList.add("hidden");
+      showError(`Could not decode vocal bounce: ${err.message || err}`);
+    }
+  }
+
+  async function handleInstFile(file) {
+    if (!file) return;
+    showError("");
+    try {
+      instAudioBuffer = await decodeAudioFile(file);
+      if (instFileUrl) URL.revokeObjectURL(instFileUrl);
+      instFileUrl = URL.createObjectURL(file);
+      const drop = document.getElementById("inst-drop");
+      drop.classList.add("is-loaded");
+      document.getElementById("inst-file-label").textContent = `✓ ${file.name}`;
+      document.getElementById("inst-file-meta").textContent = `${formatTime(instAudioBuffer.duration)} loaded`;
+      document.getElementById("mix-inst-chk").checked = true;
+      updateLiveButtonsState();
+    } catch (err) {
+      showError(`Could not decode instrumental file: ${err.message || err}`);
+    }
+  }
+
+  function exportRefPitchJson() {
+    if (!refPoints) return;
+    const payload = {
+      version: 1,
+      name: refName,
+      duration: refDuration,
+      points: refPoints
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(refName || "reference").replace(/\.[^.]+$/, "")}_pitchmap.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // --- Scoring ---
+  function runScoring() {
+    if (!refPoints || !userPoints) return;
+
+    // Slice reference points to the active window if this was a live loop recording
+    let refSlice = refPoints;
+    if (userStartOffsetSec > 0 && userAudioBuffer) {
+      const endT = userStartOffsetSec + userAudioBuffer.duration + 0.25;
+      refSlice = refPoints.filter((p) => p.t >= userStartOffsetSec - 0.15 && p.t <= endT);
+    }
+
+    currentScore = PE.scoreAgainstReference(refSlice, userPoints, {
+      inTuneCents: settings.inTuneCents,
+      closeCents: settings.inTuneCents + 20,
+      timingWindowSec: settings.timingMs / 1000,
+      octaveFolded: settings.octaveFolded,
+      useSmoothed: settings.vibratoSmooth
+    });
+
+    if (!currentScore || currentScore.scoredFrames === 0) {
+      showError("No overlapping sung notes found between your take and the reference vocal. Check that both tracks start at the same bar (or adjust your Live Mode Start/End section).");
+      return;
+    }
+
+    showError("");
+    document.getElementById("results-section").classList.remove("hidden");
+    renderScorecard();
+  }
+
+  function renderScorecard() {
+    if (!currentScore) return;
+    const s = currentScore;
+
+    document.getElementById("score-meta-line").textContent =
+      `Tolerance ±${settings.inTuneCents}¢ · Timing ±${settings.timingMs}ms · ${settings.octaveFolded ? "Octave-folded" : "Exact octave"} · ${settings.vibratoSmooth ? "Vibrato smoothed" : "Raw"}`;
+
+    const inTuneEl = document.getElementById("kpi-intune");
+    inTuneEl.textContent = `${s.inTunePct}%`;
+    inTuneEl.className = `kpi-value ${s.inTunePct >= 85 ? "is-good" : s.inTunePct >= 70 ? "is-mid" : "is-bad"}`;
+
+    document.getElementById("kpi-close").textContent = `${s.closeOrBetterPct}%`;
+    document.getElementById("kpi-mederr").textContent = s.medianAbsErr !== null ? `${s.medianAbsErr}¢` : "—";
+
+    const biasEl = document.getElementById("kpi-bias");
+    if (s.medianBias === null) {
+      biasEl.textContent = "—";
+    } else if (Math.abs(s.medianBias) <= 4) {
+      biasEl.textContent = "Centered";
+      biasEl.className = "kpi-value is-good";
+    } else {
+      biasEl.textContent = `${s.medianBias > 0 ? "+" : ""}${s.medianBias}¢ ${s.medianBias > 0 ? "sharp" : "flat"}`;
+      biasEl.className = `kpi-value ${Math.abs(s.medianBias) <= 15 ? "is-mid" : "is-bad"}`;
+    }
+
+    renderPhrasesList();
+    renderOverlayCanvas();
+  }
+
+  function getActiveWindowBounds() {
+    if (!currentScore || currentScore.frameResults.length === 0) return { t0: 0, t1: 10 };
+    if (selectedPhraseIdx !== null && currentScore.phrases[selectedPhraseIdx]) {
+      const p = currentScore.phrases[selectedPhraseIdx];
+      return { t0: Math.max(0, p.startTime - 0.35), t1: p.endTime + 0.35 };
+    }
+    const frames = currentScore.frameResults;
+    return { t0: frames[0].t, t1: frames[frames.length - 1].t };
+  }
+
+  function renderOverlayCanvas() {
+    if (!currentScore) return;
+    const canvas = document.getElementById("overlay-canvas");
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const { t0, t1 } = getActiveWindowBounds();
+    const visible = currentScore.frameResults.filter((f) => f.t >= t0 && f.t <= t1);
+
+    const titleEl = document.getElementById("overlay-title");
+    const resetBtn = document.getElementById("reset-zoom-btn");
+    if (selectedPhraseIdx !== null && currentScore.phrases[selectedPhraseIdx]) {
+      const p = currentScore.phrases[selectedPhraseIdx];
+      titleEl.textContent = `Pitch Overlay — Phrase ${p.index} (${formatTimePrecise(p.startTime)} – ${formatTimePrecise(p.endTime)})`;
+      resetBtn.classList.remove("hidden");
+    } else {
+      titleEl.textContent = `Pitch Overlay — Full Window (${formatTime(t0)} – ${formatTime(t1)})`;
+      resetBtn.classList.add("hidden");
+    }
+
+    // Determine pitch bounds
+    const allMidis = [];
+    visible.forEach((f) => {
+      if (f.refMidi !== null) allMidis.push(f.refMidi);
+      if (f.userMidi !== null) allMidis.push(f.userMidi);
+    });
+    if (allMidis.length === 0) return;
+
+    const minMidi = Math.floor(Math.min(...allMidis)) - 2;
+    const maxMidi = Math.ceil(Math.max(...allMidis)) + 2;
+    const spanT = Math.max(0.5, t1 - t0);
+    const padL = 48, padR = 14, padT = 18, padB = 26;
+
+    const xOf = (t) => padL + ((t - t0) / spanT) * (W - padL - padR);
+    const yOf = (m) => padT + ((maxMidi - m) / Math.max(1, maxMidi - minMidi)) * (H - padT - padB);
+
+    // Bridge band shading
+    const bLow = Math.max(minMidi, settings.bridgeLow);
+    const bHigh = Math.min(maxMidi, settings.bridgeHigh);
+    if (bHigh > bLow) {
+      ctx.fillStyle = "rgba(168, 85, 247, 0.14)";
+      ctx.fillRect(padL, yOf(bHigh), W - padL - padR, yOf(bLow) - yOf(bHigh));
+      ctx.fillStyle = "rgba(216, 180, 254, 0.72)";
+      ctx.font = "700 10px -apple-system, sans-serif";
+      ctx.fillText("BRIDGE", W - padR - 46, yOf(bHigh) + 12);
+    }
+
+    // Horizontal semitone grid lines
+    ctx.font = "600 10px -apple-system, sans-serif";
+    const stepMidi = maxMidi - minMidi > 16 ? 2 : 1;
+    for (let m = Math.ceil(minMidi); m <= Math.floor(maxMidi); m += stepMidi) {
+      const y = yOf(m);
+      ctx.strokeStyle = m % 12 === 0 ? "rgba(148, 163, 184, 0.25)" : "rgba(148, 163, 184, 0.1)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(PE.midiToDisplayName(m), 6, y + 3);
+    }
+
+    // Time ticks along bottom
+    const tickStep = spanT <= 10 ? 1 : spanT <= 30 ? 5 : 15;
+    for (let t = Math.ceil(t0 / tickStep) * tickStep; t <= t1; t += tickStep) {
+      const x = xOf(t);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, H - padB);
+      ctx.stroke();
+      ctx.fillStyle = "#64748b";
+      ctx.fillText(formatTime(t), x - 10, H - 8);
+    }
+
+    // 1) Reference Pitch Line (white/silver)
+    ctx.strokeStyle = "rgba(226, 232, 240, 0.78)";
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = "round";
+    let prevRef = null;
+    visible.forEach((f) => {
+      if (f.refMidi === null) { prevRef = null; return; }
+      const x = xOf(f.t);
+      const y = yOf(f.refMidi);
+      if (prevRef && f.t - prevRef.t < 0.09 && Math.abs(f.refMidi - prevRef.m) < 5) {
+        ctx.beginPath();
+        ctx.moveTo(prevRef.x, prevRef.y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      }
+      prevRef = { x, y, t: f.t, m: f.refMidi };
+    });
+
+    // 2) User Pitch Line (color-coded green / amber / red)
+    ctx.lineWidth = 2.8;
+    let prevUser = null;
+    visible.forEach((f) => {
+      if (f.userMidi === null) { prevUser = null; return; }
+      // If octave-folded, shift user line visually into reference octave for clear visual comparison
+      let displayMidi = f.userMidi;
+      if (settings.octaveFolded && f.refMidi !== null) {
+        const octShift = Math.round((f.refMidi - f.userMidi) / 12) * 12;
+        displayMidi += octShift;
+      }
+      const x = xOf(f.t);
+      const y = yOf(displayMidi);
+      const col = f.tier === "good" ? "#10b981" : f.tier === "close" ? "#f59e0b" : "#f43f5e";
+
+      if (prevUser && f.t - prevUser.t < 0.09 && Math.abs(displayMidi - prevUser.m) < 5) {
+        ctx.strokeStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(prevUser.x, prevUser.y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(x, y, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      prevUser = { x, y, t: f.t, m: displayMidi };
+    });
+  }
+
+  function renderPhrasesList() {
+    const list = document.getElementById("phrases-list");
+    list.innerHTML = "";
+    if (!currentScore || currentScore.phrases.length === 0) {
+      list.innerHTML = `<div class="card-sub">No distinct phrases detected.</div>`;
+      return;
+    }
+
+    const items = currentScore.phrases.map((p, idx) => ({ p, idx }));
+    if (phraseSort === "worst") {
+      items.sort((a, b) => a.p.inTunePct - b.p.inTunePct);
+    }
+
+    items.forEach(({ p, idx }) => {
+      const crossesBridge = p.maxMidi >= settings.bridgeLow && p.minMidi <= settings.bridgeHigh;
+      const scoreClass = p.inTunePct >= 85 ? "is-good" : p.inTunePct >= 70 ? "is-mid" : "is-bad";
+      const biasStr = p.medianBias === null
+        ? "No vocal overlap"
+        : Math.abs(p.medianBias) <= 4
+        ? "Centered"
+        : `${p.medianBias > 0 ? "+" : ""}${p.medianBias}¢ ${p.medianBias > 0 ? "sharp" : "flat"}`;
+      const worstStr = p.worstPoint
+        ? ` · Worst: ${PE.midiToDisplayName(p.worstPoint.refMidi)} (${p.worstPoint.cents > 0 ? "+" : ""}${Math.round(p.worstPoint.cents)}¢)`
+        : "";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `phrase-row${selectedPhraseIdx === idx ? " is-selected" : ""}`;
+      btn.innerHTML = `
+        <div class="phrase-left">
+          <div class="phrase-top-line">
+            <span class="phrase-title">Phrase ${p.index}</span>
+            <span class="phrase-time">${formatTimePrecise(p.startTime)} – ${formatTimePrecise(p.endTime)}</span>
+            ${crossesBridge ? `<span class="bridge-tag">Bridge</span>` : ""}
+          </div>
+          <div class="phrase-sub">${PE.midiToDisplayName(p.minMidi)}–${PE.midiToDisplayName(p.maxMidi)} · ${biasStr}${worstStr}</div>
+        </div>
+        <span class="phrase-score ${scoreClass}">${p.inTunePct}%</span>
+      `;
+      btn.addEventListener("click", () => {
+        selectedPhraseIdx = selectedPhraseIdx === idx ? null : idx;
+        renderPhrasesList();
+        renderOverlayCanvas();
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  // --- Playback Mixer for Selected Phrase / Take ---
+  function togglePlaySelection() {
+    if (isPlayingSelection) {
+      stopPlayback();
+      return;
+    }
+
+    const ctx = getAudioCtx();
+    const { t0, t1 } = getActiveWindowBounds();
+    const dur = Math.max(0.2, t1 - t0);
+
+    const playRef = document.getElementById("mix-ref-chk").checked && refAudioBuffer;
+    const playUser = document.getElementById("mix-user-chk").checked && userAudioBuffer;
+    const playInst = document.getElementById("mix-inst-chk").checked && instAudioBuffer;
+
+    if (!playRef && !playUser && !playInst) {
+      showError("No audio buffer selected to play (import audio stems, or toggle Ref / Me / Inst).");
+      return;
+    }
+
+    stopPlayback();
+    isPlayingSelection = true;
+    document.getElementById("play-window-btn").textContent = "■ Stop";
+
+    const startTrack = (buf, offset, gainVal) => {
+      if (!buf || offset >= buf.duration) return;
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      src.buffer = buf;
+      gain.gain.value = gainVal;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      const clampedOffset = Math.max(0, offset);
+      const clampedDur = Math.min(dur, buf.duration - clampedOffset);
+      if (clampedDur > 0.05) {
+        src.start(0, clampedOffset, clampedDur);
+        activePlaybackSources.push(src);
+      }
+    };
+
+    if (playRef) startTrack(refAudioBuffer, t0, 0.72);
+    if (playUser) startTrack(userAudioBuffer, t0 - userStartOffsetSec, 0.9);
+    if (playInst) startTrack(instAudioBuffer, t0, 0.45);
+
+    const endTimer = setTimeout(() => stopPlayback(), dur * 1000 + 120);
+    liveTimers.push(endTimer);
+  }
+
+  // --- Live Mic Loop Mode ---
+  function updateLiveButtonsState() {
+    const hasBacking = Boolean(instAudioBuffer || refAudioBuffer);
+    document.getElementById("live-preview-btn").disabled = !hasBacking;
+    document.getElementById("live-record-btn").disabled = !(hasBacking || refPoints);
+  }
+
+  function updateSectionDurationLabel() {
+    const s = Math.max(0, Number(document.getElementById("loop-start-input").value) || 0);
+    const e = Math.max(s + 1, Number(document.getElementById("loop-end-input").value) || s + 10);
+    document.getElementById("section-dur-label").textContent = `${formatTime(s)} → ${formatTime(e)} (${(e - s).toFixed(1)}s)`;
+  }
+
+  function getLiveLoopBounds() {
+    const startSec = Math.max(0, Number(document.getElementById("loop-start-input").value) || 0);
+    const endSec = Math.max(startSec + 1, Number(document.getElementById("loop-end-input").value) || startSec + 15);
+    const speed = Number(document.getElementById("live-speed-select").value) || 1;
+    const blend = Number(document.getElementById("vocal-blend-slider").value) / 100;
+    return { startSec, endSec, durSec: endSec - startSec, speed, blend };
+  }
+
+  function playBackingSection(startSec, durSec, speed, blend) {
+    // Use pitch-preserved HTMLAudioElement when slowed (<100%) so key never shifts!
+    if (speed !== 1) {
+      const startEl = (url, vol) => {
+        if (!url || vol <= 0.001) return;
+        const el = new Audio(url);
+        el.preservesPitch = true;
+        el.webkitPreservesPitch = true;
+        el.mozPreservesPitch = true;
+        el.playbackRate = speed;
+        el.volume = Math.max(0, Math.min(1, vol));
+        el.currentTime = startSec;
+        el.play().catch(() => {});
+        activeAudioElements.push(el);
+      };
+      if (instFileUrl) {
+        startEl(instFileUrl, 0.85);
+        if (refFileUrl && blend > 0) startEl(refFileUrl, blend * 0.85);
+      } else if (refFileUrl) {
+        startEl(refFileUrl, Math.max(0.25, blend));
+      }
+      return;
+    }
+
+    const ctx = getAudioCtx();
+    const startBuf = (buf, gainVal) => {
+      if (!buf || startSec >= buf.duration || gainVal <= 0.001) return;
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      src.buffer = buf;
+      gain.gain.value = gainVal;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      const maxDur = Math.min(durSec, buf.duration - startSec);
+      if (maxDur > 0.05) {
+        src.start(0, startSec, maxDur);
+        activePlaybackSources.push(src);
+      }
+    };
+
+    if (instAudioBuffer) {
+      startBuf(instAudioBuffer, 0.85);
+      if (refAudioBuffer && blend > 0) startBuf(refAudioBuffer, blend * 0.85);
+    } else if (refAudioBuffer) {
+      startBuf(refAudioBuffer, Math.max(0.25, blend));
+    }
+  }
+
+  async function toggleLiveRecord() {
+    if (isLiveRecording) {
+      await finishLiveRecord();
+      return;
+    }
+
+    showError("");
+    stopPlayback();
+
+    try {
+      await recorder.requestPermission();
+    } catch {
+      showError("Microphone permission denied. Enable microphone access to use Live Mic Mode.");
+      return;
+    }
+
+    const { startSec, durSec, speed, blend } = getLiveLoopBounds();
+    liveSpeed = speed;
+    userStartOffsetSec = startSec;
+    isLiveRecording = true;
+
+    const btn = document.getElementById("live-record-btn");
+    btn.classList.add("is-recording");
+    btn.textContent = "■ Stop & Score";
+
+    const banner = document.getElementById("live-rec-banner");
+    const recText = document.getElementById("live-rec-text");
+    banner.classList.remove("hidden");
+    recText.textContent = settings.blindLive
+      ? `Recording ${formatTime(startSec)} → ${formatTime(startSec + durSec)} (blind mode)…`
+      : "Listening…";
+
+    playBackingSection(startSec, durSec, speed, blend);
+
+    await recorder.start({
+      onLevel: (rms) => {
+        document.getElementById("live-mic-fill").style.width = `${Math.min(100, Math.round(rms * 520))}%`;
+      },
+      onLivePitch: settings.blindLive ? null : (res) => {
+        if (res.midi !== null) {
+          recText.textContent = `Pitch: ${PE.midiToDisplayName(res.midi)}`;
+        }
+      }
+    });
+
+    const realMs = (durSec / speed) * 1000 + 250;
+    const tEnd = setTimeout(() => {
+      if (isLiveRecording) finishLiveRecord();
+    }, realMs);
+    liveTimers.push(tEnd);
+  }
+
+  async function finishLiveRecord() {
+    isLiveRecording = false;
+    stopPlayback();
+
+    const btn = document.getElementById("live-record-btn");
+    btn.classList.remove("is-recording");
+    btn.textContent = "● Record & Score Section";
+    document.getElementById("live-rec-banner").classList.add("hidden");
+
+    const rec = recorder.stop(settings.latencyMs / 1000);
+    if (!rec.audioBuffer || rec.durationSec < 0.4) {
+      showError("Live recording was too short to score.");
+      return;
+    }
+
+    userAudioBuffer = rec.audioBuffer;
+    userName = `Live Take (${formatTime(userStartOffsetSec)})`;
+
+    const extracted = await PE.extractPitchContour(userAudioBuffer, { hopMs: 20, smoothRadius: 2 });
+    // Map recorded timestamps back to original song timeline (accounting for startSec & playback speed)
+    userPoints = extracted.map((p) => ({
+      ...p,
+      t: Number((userStartOffsetSec + p.t * liveSpeed).toFixed(3))
+    }));
+
+    if (refPoints) {
+      selectedPhraseIdx = null;
+      runScoring();
+    } else {
+      showError("Recording captured! Load a Reference Vocal (Step 1) to score it.");
+    }
+  }
+
+  // --- History & Settings Modals ---
+  function renderHistoryModal() {
+    const list = document.getElementById("history-list");
+    list.innerHTML = "";
+    if (takeHistory.length === 0) {
+      list.innerHTML = `<div class="card-sub">No saved takes yet. Score a take and tap "★ Save Take" to track progress over time.</div>`;
+      return;
+    }
+
+    takeHistory.forEach((h) => {
+      const row = document.createElement("div");
+      row.className = "history-row";
+      const cls = h.inTunePct >= 85 ? "is-good" : h.inTunePct >= 70 ? "is-mid" : "is-bad";
+      row.innerHTML = `
+        <div>
+          <strong>${h.label}</strong>
+          <div class="history-meta">${h.date} · Med err ${h.medianAbsErr ?? "—"}¢ · ${h.biasStr}</div>
+        </div>
+        <span class="phrase-score ${cls}">${h.inTunePct}%</span>
+      `;
+      list.appendChild(row);
+    });
+  }
+
+  function renderSettingsModal() {
+    document.getElementById("set-tol-label").textContent = `±${settings.inTuneCents}¢`;
+    document.querySelectorAll("#set-tol-control .seg-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.tol) === settings.inTuneCents);
+    });
+
+    document.getElementById("set-time-label").textContent = `±${settings.timingMs} ms`;
+    document.querySelectorAll("#set-time-control .seg-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.time) === settings.timingMs);
+    });
+
+    const lowSel = document.getElementById("set-bridge-low");
+    const highSel = document.getElementById("set-bridge-high");
+    if (lowSel.options.length === 0) {
+      for (let m = 55; m <= 76; m++) {
+        lowSel.add(new Option(PE.midiToDisplayName(m), String(m)));
+        highSel.add(new Option(PE.midiToDisplayName(m), String(m)));
+      }
+    }
+    lowSel.value = String(settings.bridgeLow);
+    highSel.value = String(settings.bridgeHigh);
+    document.getElementById("set-bridge-label").textContent =
+      `${PE.midiToDisplayName(settings.bridgeLow)} – ${PE.midiToDisplayName(settings.bridgeHigh)}`;
+
+    document.getElementById("set-octave-fold").checked = settings.octaveFolded;
+    document.getElementById("set-vibrato-smooth").checked = settings.vibratoSmooth;
+    document.getElementById("set-blind-live").checked = settings.blindLive;
+    document.getElementById("set-latency-slider").value = String(settings.latencyMs);
+    document.getElementById("set-latency-label").textContent = `${settings.latencyMs} ms`;
+  }
+
+  function wireDropZone(labelEl, inputEl, onFile) {
+    inputEl.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) onFile(e.target.files[0]);
+    });
+    ["dragenter", "dragover"].forEach((ev) => {
+      labelEl.addEventListener(ev, (e) => {
+        e.preventDefault();
+        labelEl.classList.add("is-dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach((ev) => {
+      labelEl.addEventListener(ev, (e) => {
+        e.preventDefault();
+        labelEl.classList.remove("is-dragover");
+      });
+    });
+    labelEl.addEventListener("drop", (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) onFile(f);
+    });
+  }
+
+  // --- Bind Events ---
+  function bindEvents() {
+    // Mode Tabs
+    document.querySelectorAll(".mode-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        if (isLiveRecording) return;
+        activeMode = tab.dataset.mode;
+        document.querySelectorAll(".mode-tab").forEach((t) => {
+          const active = t.dataset.mode === activeMode;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", String(active));
+        });
+        document.getElementById("panel-bounce").classList.toggle("hidden", activeMode !== "bounce");
+        document.getElementById("panel-live").classList.toggle("hidden", activeMode !== "live");
+      });
+    });
+
+    wireDropZone(document.getElementById("ref-drop"), document.getElementById("ref-file-input"), handleRefFile);
+    wireDropZone(document.getElementById("user-drop"), document.getElementById("user-file-input"), handleUserFile);
+    wireDropZone(document.getElementById("inst-drop"), document.getElementById("inst-file-input"), handleInstFile);
+
+    document.getElementById("export-ref-btn").addEventListener("click", exportRefPitchJson);
+
+    // Live Mode Controls
+    document.getElementById("vocal-blend-slider").addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      document.getElementById("blend-val-label").textContent =
+        v === 0 ? "0% (Instrumental Only)" : v === 100 ? "100% (Full Reference)" : `${v}% Reference Blend`;
+    });
+    document.getElementById("loop-start-input").addEventListener("input", updateSectionDurationLabel);
+    document.getElementById("loop-end-input").addEventListener("input", updateSectionDurationLabel);
+
+    document.getElementById("live-preview-btn").addEventListener("click", () => {
+      if (isPlayingSelection) {
+        stopPlayback();
+        return;
+      }
+      const { startSec, durSec, speed, blend } = getLiveLoopBounds();
+      isPlayingSelection = true;
+      document.getElementById("live-preview-btn").textContent = "■ Stop Preview";
+      playBackingSection(startSec, durSec, speed, blend);
+      const t = setTimeout(() => stopPlayback(), (durSec / speed) * 1000 + 150);
+      liveTimers.push(t);
+    });
+    document.getElementById("live-record-btn").addEventListener("click", toggleLiveRecord);
+
+    // Scorecard Actions
+    document.getElementById("play-window-btn").addEventListener("click", togglePlaySelection);
+    document.getElementById("reset-zoom-btn").addEventListener("click", () => {
+      selectedPhraseIdx = null;
+      renderPhrasesList();
+      renderOverlayCanvas();
+    });
+    document.getElementById("use-in-live-btn").addEventListener("click", () => {
+      const { t0, t1 } = getActiveWindowBounds();
+      document.getElementById("loop-start-input").value = Math.max(0, Number(t0.toFixed(1)));
+      document.getElementById("loop-end-input").value = Number(t1.toFixed(1));
+      updateSectionDurationLabel();
+      document.querySelector('.mode-tab[data-mode="live"]').click();
+    });
+
+    document.querySelectorAll("#phrase-sort-control .mini-seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        phraseSort = b.dataset.sort;
+        document.querySelectorAll("#phrase-sort-control .mini-seg-btn").forEach((x) => {
+          x.classList.toggle("active", x.dataset.sort === phraseSort);
+        });
+        renderPhrasesList();
+      });
+    });
+
+    document.getElementById("save-take-btn").addEventListener("click", () => {
+      if (!currentScore) return;
+      const today = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      const bias = currentScore.medianBias;
+      const biasStr = bias === null ? "—" : Math.abs(bias) <= 4 ? "Centered" : `${bias > 0 ? "+" : ""}${bias}¢`;
+      takeHistory.unshift({
+        label: userName || `Take #${takeHistory.length + 1}`,
+        date: today,
+        inTunePct: currentScore.inTunePct,
+        medianAbsErr: currentScore.medianAbsErr,
+        biasStr
+      });
+      if (takeHistory.length > 40) takeHistory.pop();
+      saveHistory();
+      const btn = document.getElementById("save-take-btn");
+      btn.textContent = "✓ Saved!";
+      setTimeout(() => { btn.textContent = "★ Save Take"; }, 1800);
+    });
+
+    // Modals
+    document.getElementById("open-history-btn").addEventListener("click", () => {
+      renderHistoryModal();
+      document.getElementById("history-backdrop").classList.remove("hidden");
+    });
+    const closeHist = () => document.getElementById("history-backdrop").classList.add("hidden");
+    document.getElementById("close-history-btn").addEventListener("click", closeHist);
+    document.getElementById("done-history-btn").addEventListener("click", closeHist);
+    document.getElementById("history-backdrop").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeHist();
+    });
+    document.getElementById("clear-history-btn").addEventListener("click", () => {
+      takeHistory = [];
+      saveHistory();
+      renderHistoryModal();
+    });
+
+    document.getElementById("open-settings-btn").addEventListener("click", () => {
+      renderSettingsModal();
+      document.getElementById("settings-backdrop").classList.remove("hidden");
+    });
+    const closeSet = () => {
+      document.getElementById("settings-backdrop").classList.add("hidden");
+      if (refPoints && userPoints) runScoring();
+    };
+    document.getElementById("close-settings-btn").addEventListener("click", closeSet);
+    document.getElementById("done-settings-btn").addEventListener("click", closeSet);
+    document.getElementById("settings-backdrop").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeSet();
+    });
+
+    document.querySelectorAll("#set-tol-control .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        settings.inTuneCents = Number(b.dataset.tol);
+        saveSettings();
+        renderSettingsModal();
+      });
+    });
+    document.querySelectorAll("#set-time-control .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        settings.timingMs = Number(b.dataset.time);
+        saveSettings();
+        renderSettingsModal();
+      });
+    });
+    document.getElementById("set-bridge-low").addEventListener("change", (e) => {
+      settings.bridgeLow = Number(e.target.value);
+      if (settings.bridgeHigh < settings.bridgeLow) settings.bridgeHigh = settings.bridgeLow;
+      saveSettings();
+      renderSettingsModal();
+    });
+    document.getElementById("set-bridge-high").addEventListener("change", (e) => {
+      settings.bridgeHigh = Number(e.target.value);
+      if (settings.bridgeLow > settings.bridgeHigh) settings.bridgeLow = settings.bridgeHigh;
+      saveSettings();
+      renderSettingsModal();
+    });
+    document.getElementById("set-octave-fold").addEventListener("change", (e) => {
+      settings.octaveFolded = e.target.checked;
+      saveSettings();
+    });
+    document.getElementById("set-vibrato-smooth").addEventListener("change", (e) => {
+      settings.vibratoSmooth = e.target.checked;
+      saveSettings();
+    });
+    document.getElementById("set-blind-live").addEventListener("change", (e) => {
+      settings.blindLive = e.target.checked;
+      saveSettings();
+    });
+    document.getElementById("set-latency-slider").addEventListener("input", (e) => {
+      settings.latencyMs = Number(e.target.value);
+      document.getElementById("set-latency-label").textContent = `${settings.latencyMs} ms`;
+      saveSettings();
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindEvents();
+    updateSectionDurationLabel();
+    updateLiveButtonsState();
+  });
+})();

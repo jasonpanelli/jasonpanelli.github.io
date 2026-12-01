@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Vocal Training Lab</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <script src="../shared/pitch-engine.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-title-row">
+          <h1>Vocal Training Lab</h1>
+          <span id="audio-badge" class="badge badge-loading">Loading Piano…</span>
+        </div>
+        <div class="brand-sub">Hands-free cues · Blind singing · Post-take pitch analysis</div>
+      </div>
+      <div class="header-actions">
+        <button id="open-goals-btn" class="icon-btn" type="button" title="8 Vocal Goals Tracker" aria-label="Goals tracker">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 11l3 3L22 4"></path>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+          </svg>
+        </button>
+        <button id="open-settings-btn" class="icon-btn" type="button" title="Bridge & Tolerance Settings" aria-label="Settings">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode Tabs -->
+    <nav class="mode-tabs" role="tablist" aria-label="Vocal drill modes">
+      <button type="button" class="mode-tab active" data-tab="scales" role="tab" aria-selected="true">8-Note Scales</button>
+      <button type="button" class="mode-tab" data-tab="vowels" role="tab" aria-selected="false">5-Vowel Morph</button>
+      <button type="button" class="mode-tab" data-tab="runs" role="tab" aria-selected="false">Bridge Runs</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- ==================== TAB 1: 8-NOTE SCALES ==================== -->
+      <section id="tab-scales" class="tab-panel active">
+        <div class="card">
+          <div class="card-label">Goal Preset (G3 → D4)</div>
+          <div class="preset-grid cols-2" id="scale-preset-grid">
+            <button type="button" class="preset-btn active" data-scale-preset="maj-chord">
+              <span class="pb-title">Major · Chord Ref</span>
+              <span class="pb-sub">Goal 1 · I chord only</span>
+            </button>
+            <button type="button" class="preset-btn" data-scale-preset="maj-single">
+              <span class="pb-title">Major · Single Note</span>
+              <span class="pb-sub">Goal 2 · Root note only</span>
+            </button>
+            <button type="button" class="preset-btn" data-scale-preset="min-chord">
+              <span class="pb-title">Minor · Chord Ref</span>
+              <span class="pb-sub">Goal 3 · i chord only</span>
+            </button>
+            <button type="button" class="preset-btn" data-scale-preset="min-single">
+              <span class="pb-title">Minor · Single Note</span>
+              <span class="pb-sub">Goal 4 · Root note only</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="stepper-row">
+            <div>
+              <div class="card-label">Starting Root (G3 – D4)</div>
+              <div id="scale-range-note" class="stepper-sub">G3 up to G4 (8 notes)</div>
+            </div>
+            <div class="stepper-controls">
+              <button id="scale-prev-btn" class="step-btn" type="button" aria-label="Lower key">◀</button>
+              <span id="scale-key-display" class="step-value">G3</span>
+              <button id="scale-next-btn" class="step-btn" type="button" aria-label="Higher key">▶</button>
+            </div>
+          </div>
+          <div id="scale-key-dots" class="key-dots-row" aria-label="Key pass progress"></div>
+        </div>
+
+        <div class="action-row">
+          <button id="scale-ref-btn" class="btn btn-secondary" type="button" disabled>▶ Reference</button>
+          <button id="scale-record-btn" class="btn btn-record" type="button" disabled>● Cue & Record</button>
+        </div>
+
+        <div id="scale-live-bar" class="live-status-bar hidden">
+          <div class="live-status-left">
+            <span class="rec-dot"></span>
+            <span id="scale-live-text">Listening… sing all 8 notes, then tap Stop.</span>
+          </div>
+          <div class="mic-meter-track"><div id="scale-mic-fill" class="mic-meter-fill"></div></div>
+        </div>
+
+        <div id="scale-results" class="card results-card hidden">
+          <div class="results-header">
+            <div>
+              <div id="scale-score-title" class="results-title">7/8 On Pitch (88%)</div>
+              <div id="scale-score-sub" class="results-sub">Median error: 11¢ · Target ±25¢</div>
+            </div>
+            <span id="scale-pass-badge" class="badge badge-ready hidden">✓ Key Passed</span>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="scale-canvas" width="680" height="240"></canvas>
+          </div>
+          <div id="scale-note-chips" class="note-chips-grid"></div>
+          <div class="replay-bar">
+            <button id="scale-replay-btn" class="btn btn-secondary btn-sm" type="button">▶ My Take</button>
+            <button id="scale-replay-piano-btn" class="btn btn-primary btn-sm" type="button">▶ Take + Piano</button>
+            <button id="scale-demo-btn" class="btn btn-ghost btn-sm" type="button">Piano Scale</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: 5-VOWEL MORPH ==================== -->
+      <section id="tab-vowels" class="tab-panel">
+        <div class="card">
+          <div class="stepper-row">
+            <div>
+              <div class="card-label">Target Pitch (C4 – C5)</div>
+              <div id="vowel-pitch-sub" class="stepper-sub">Goal 5 · Hold steady across all 5 vowels</div>
+            </div>
+            <div class="stepper-controls">
+              <button id="vowel-prev-btn" class="step-btn" type="button" aria-label="Lower note">◀</button>
+              <span id="vowel-key-display" class="step-value">C4</span>
+              <button id="vowel-next-btn" class="step-btn" type="button" aria-label="Higher note">▶</button>
+            </div>
+          </div>
+          <div id="vowel-key-dots" class="key-dots-row"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-label-row">
+            <span class="card-label">Vowel Sequence</span>
+            <div class="mini-seg" id="vowel-dur-control">
+              <button type="button" class="mini-seg-btn" data-vdur="1.2">1.2s</button>
+              <button type="button" class="mini-seg-btn active" data-vdur="1.5">1.5s</button>
+              <button type="button" class="mini-seg-btn" data-vdur="2.0">2.0s</button>
+            </div>
+          </div>
+          <div id="vowel-cue-strip" class="vowel-cue-strip">
+            <div class="vowel-pill" data-vidx="0"><span>ee</span><small>[i]</small></div>
+            <div class="vowel-pill" data-vidx="1"><span>eh</span><small>[ɛ]</small></div>
+            <div class="vowel-pill" data-vidx="2"><span>ah</span><small>[ɑ]</small></div>
+            <div class="vowel-pill" data-vidx="3"><span>oh</span><small>[o]</small></div>
+            <div class="vowel-pill" data-vidx="4"><span>oo</span><small>[u]</small></div>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="vowel-ref-btn" class="btn btn-secondary" type="button" disabled>▶ Play Pitch</button>
+          <button id="vowel-record-btn" class="btn btn-record" type="button" disabled>● Cue & Morph (7.5s)</button>
+        </div>
+
+        <div id="vowel-live-bar" class="live-status-bar hidden">
+          <div class="live-status-left">
+            <span class="rec-dot"></span>
+            <span id="vowel-live-text">Hold steady pitch…</span>
+          </div>
+          <div class="mic-meter-track"><div id="vowel-mic-fill" class="mic-meter-fill"></div></div>
+        </div>
+
+        <div id="vowel-results" class="card results-card hidden">
+          <div class="results-header">
+            <div>
+              <div id="vowel-score-title" class="results-title">92% In-Zone (±15¢)</div>
+              <div id="vowel-score-sub" class="results-sub">Max dev: 18¢ · Drift: -4¢</div>
+            </div>
+            <span id="vowel-pass-badge" class="badge badge-ready hidden">✓ Stable</span>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="vowel-canvas" width="680" height="230"></canvas>
+          </div>
+          <div id="vowel-breakdown" class="vowel-breakdown-grid"></div>
+          <div class="replay-bar">
+            <button id="vowel-replay-btn" class="btn btn-secondary btn-sm" type="button">▶ My Take</button>
+            <button id="vowel-replay-drone-btn" class="btn btn-primary btn-sm" type="button">▶ Take + Reference</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: BRIDGE AGILITY RUNS ==================== -->
+      <section id="tab-runs" class="tab-panel">
+        <div class="card">
+          <div class="card-label">Goal Preset (Eighth Notes Through Bridges)</div>
+          <div class="preset-grid cols-3" id="run-preset-grid">
+            <button type="button" class="preset-btn active" data-run-preset="5-100">
+              <span class="pb-title">5-Note · 100</span>
+              <span class="pb-sub">Goal 6 · 8ths</span>
+            </button>
+            <button type="button" class="preset-btn" data-run-preset="5-110">
+              <span class="pb-title">5-Note · 110</span>
+              <span class="pb-sub">Goal 7 · 8ths</span>
+            </button>
+            <button type="button" class="preset-btn" data-run-preset="8-110">
+              <span class="pb-title">Octave · 110</span>
+              <span class="pb-sub">Goal 8 · 8ths</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="stepper-row">
+            <div>
+              <div class="card-label">Starting Key (G3 – D4)</div>
+              <div id="run-pattern-sub" class="stepper-sub">1-2-3-4-5-4-3-2-1 · 100 BPM</div>
+            </div>
+            <div class="stepper-controls">
+              <button id="run-prev-btn" class="step-btn" type="button" aria-label="Lower key">◀</button>
+              <span id="run-key-display" class="step-value">G3</span>
+              <button id="run-next-btn" class="step-btn" type="button" aria-label="Higher key">▶</button>
+            </div>
+          </div>
+
+          <div class="run-controls-subrow">
+            <div class="bpm-box">
+              <span class="mini-label">Tempo</span>
+              <div class="stepper-controls compact">
+                <button id="bpm-down-btn" class="step-btn sm" type="button">−</button>
+                <span id="bpm-display" class="step-value sm">100</span>
+                <button id="bpm-up-btn" class="step-btn sm" type="button">+</button>
+              </div>
+            </div>
+            <div class="guide-box">
+              <span class="mini-label">Accompaniment</span>
+              <div class="mini-seg" id="run-guide-control">
+                <button type="button" class="mini-seg-btn active" data-guide="chord">Chord Only</button>
+                <button type="button" class="mini-seg-btn" data-guide="piano">Piano Guide</button>
+              </div>
+            </div>
+          </div>
+          <div id="run-key-dots" class="key-dots-row"></div>
+        </div>
+
+        <div class="action-row">
+          <button id="run-demo-btn" class="btn btn-secondary" type="button" disabled>▶ Hear Run</button>
+          <button id="run-record-btn" class="btn btn-record" type="button" disabled>● Count-In & Record</button>
+        </div>
+
+        <div id="run-live-bar" class="live-status-bar hidden">
+          <div class="live-status-left">
+            <span class="rec-dot"></span>
+            <span id="run-live-text">Count-in: 1… 2… 3… 4…</span>
+          </div>
+          <div class="mic-meter-track"><div id="run-mic-fill" class="mic-meter-fill"></div></div>
+        </div>
+
+        <div id="run-results" class="card results-card hidden">
+          <div class="results-header">
+            <div>
+              <div id="run-score-title" class="results-title">8/9 On Pitch (89%)</div>
+              <div id="run-score-sub" class="results-sub">Median error: 14¢ · Bridge E4–G4 shaded</div>
+            </div>
+            <span id="run-pass-badge" class="badge badge-ready hidden">✓ Clean Run</span>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="run-canvas" width="680" height="240"></canvas>
+          </div>
+          <div id="run-note-chips" class="note-chips-grid"></div>
+          <div class="replay-bar">
+            <button id="run-replay-btn" class="btn btn-secondary btn-sm" type="button">▶ 1.0× Take</button>
+            <button id="run-slowmo-btn" class="btn btn-primary btn-sm" type="button">▶ 0.5× Slow-Mo</button>
+            <button id="run-replay-guide-btn" class="btn btn-ghost btn-sm" type="button">▶ Guide</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="mic-error-banner" class="error-banner hidden"></div>
+    </main>
+  </div>
+
+  <!-- Goals Progress Modal -->
+  <div id="goals-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="goals-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="goals-title">8 Vocal Training Goals</h2>
+          <p class="modal-subtitle">Progress saved locally as you pass keys</p>
+        </div>
+        <button id="close-goals-btn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="goals-list-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="settings-title">Vocal Lab Settings</h2>
+          <p class="modal-subtitle">Bridge shading, tolerance & feedback mode</p>
+        </div>
+        <button id="close-settings-btn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="toggle-row">
+          <div>
+            <span class="toggle-title">Blind Mode while singing (Recommended)</span>
+            <span class="toggle-sub">Hide real-time pitch numbers while recording so your ear leads</span>
+          </div>
+          <input type="checkbox" id="toggle-blind-mode" checked />
+        </label>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Scale / Run In-Tune Threshold</span>
+            <span id="tol-val-label" class="setting-hint">±25¢</span>
+          </div>
+          <div class="segmented-control cols-3" id="tol-control">
+            <button type="button" class="seg-btn" data-tol="20">Strict ±20¢</button>
+            <button type="button" class="seg-btn active" data-tol="25">Target ±25¢</button>
+            <button type="button" class="seg-btn" data-tol="35">Relaxed ±35¢</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Vocal Bridge Register Band</span>
+            <span id="bridge-val-label" class="setting-hint">E4 – G4</span>
+          </div>
+          <div class="bridge-select-row">
+            <select id="bridge-low-select" class="select-input"></select>
+            <span class="bridge-to">to</span>
+            <select id="bridge-high-select" class="select-input"></select>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-header">
+            <span class="setting-title">Mic Latency Trim (for Runs)</span>
+            <span id="latency-val-label" class="setting-hint">60 ms</span>
+          </div>
+          <input id="latency-slider" type="range" min="0" max="200" step="10" value="60" class="range-input" />
+        </div>
+
+        <div class="modal-footer-row">
+          <button id="reset-goals-btn" class="btn btn-danger-ghost btn-sm" type="button">Reset Goal Progress</button>
+          <button id="done-settings-btn" class="btn btn-primary btn-sm" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
