@@ -43,7 +43,7 @@ button { cursor: pointer; touch-action: manipulation; user-select: none; }
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  padding-bottom: env(safe-area-inset-bottom, 16px);
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Header */
@@ -51,7 +51,7 @@ button { cursor: pointer; touch-action: manipulation; user-select: none; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px 10px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 10px;
   border-bottom: 1px solid var(--border);
   background: rgba(11, 17, 32, 0.94);
   backdrop-filter: blur(12px);
