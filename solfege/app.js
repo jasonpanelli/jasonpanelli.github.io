@@ -203,7 +203,8 @@ const DEFAULT_SETTINGS = {
   keypadStyle: "piano",     // "piano" | "grid"
   keypadMode: "allowed",    // "allowed" | "stable" | "all"
   allowRepeats: false,
-  autoPlay: true
+  autoPlay: true,
+  fatigueAlerts: true
 };
 
 // --- State ---
@@ -239,6 +240,20 @@ let survivalHearts = 3;
 let survivalScore = 0;
 let survivalOver = false;
 let survivalLastResult = null; // { isPB, best }
+
+// --- Session Fatigue & Form Monitor ---
+const fatigueMonitor = window.SolfegeFatigueMonitor
+  ? window.SolfegeFatigueMonitor.createMonitor()
+  : null;
+let trialReadyAtMs = performance.now();
+let seqPlayCountForTrial = 0;
+let extraCadenceCountForTrial = 0;
+
+function getFatigueContextKey() {
+  if (settings.activeStageId !== "custom") return settings.activeStageId;
+  const sortedOffs = [...(settings.customOffsets || [])].sort((a, b) => a - b).join(",");
+  return `custom:${settings.customLength}:${sortedOffs}`;
+}
 
 // --- Audio Engine (Tone.js Salamander Piano + Synth fallback) ---
 const SALAMANDER_URLS = {
@@ -346,7 +361,8 @@ function loadSettings() {
       keypadStyle: ["piano", "grid"].includes(p.keypadStyle) ? p.keypadStyle : "piano",
       keypadMode: ["allowed", "stable", "all"].includes(p.keypadMode) ? p.keypadMode : "allowed",
       allowRepeats: Boolean(p.allowRepeats),
-      autoPlay: p.autoPlay !== undefined ? Boolean(p.autoPlay) : true
+      autoPlay: p.autoPlay !== undefined ? Boolean(p.autoPlay) : true,
+      fatigueAlerts: p.fatigueAlerts !== undefined ? Boolean(p.fatigueAlerts) : true
     };
   } catch {
     return { ...DEFAULT_SETTINGS, customOffsets: [...DEFAULT_SETTINGS.customOffsets] };
@@ -896,6 +912,10 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
   activeSlot = 1;
   isConfirmed = false;
   cadencePlayedForCurrent = false;
+  trialReadyAtMs = performance.now();
+  seqPlayCountForTrial = 0;
+  extraCadenceCountForTrial = 0;
+  if (fatigueMonitor) fatigueMonitor.setContext(getFatigueContextKey());
 
   renderAll();
 }
@@ -965,6 +985,7 @@ function scheduleCadence(type, gen, startOffsetMs = 0) {
 
 async function playCadenceOnly() {
   if (!isAudioReady || !instrument || currentRootMidi === null) return;
+  if (!isConfirmed) extraCadenceCountForTrial += 1;
   stopPlayback();
   await ensureAudioStarted();
 
@@ -1007,6 +1028,13 @@ async function playSequence({ allowAutoCadence = true } = {}) {
     if (dueCadence) {
       cadencePlayedForCurrent = true;
       melodyStartMs = scheduleCadence(dueCadence, gen, 0) + 120;
+    }
+  }
+
+  if (!isConfirmed) {
+    seqPlayCountForTrial += 1;
+    if (seqPlayCountForTrial === 1) {
+      trialReadyAtMs = performance.now() + melodyStartMs + sequence.length * stepMs;
     }
   }
 
@@ -1106,6 +1134,19 @@ function handleConfirm() {
   let correctCount = 0;
   const totalTestable = length - 1;
 
+  // Snapshot prior difficulty BEFORE updating offsetStats (prevents target leakage in fatigue adjustment)
+  const stageAvgAcc = rec.trials.length >= 10
+    ? rec.trials.filter(Boolean).length / rec.trials.length
+    : 0.85;
+  let expectedAccSum = 0;
+  for (let i = 1; i < length; i++) {
+    const priorSt = rec.offsetStats && rec.offsetStats[String(sequenceOffsets[i])];
+    const pCorrect = priorSt ? (priorSt.correct || 0) : 0;
+    const pTotal = priorSt ? (priorSt.total || 0) : 0;
+    expectedAccSum += (pCorrect + 4 * stageAvgAcc) / (pTotal + 4);
+  }
+  const expectedTrialAcc = totalTestable > 0 ? expectedAccSum / totalTestable : stageAvgAcc;
+
   for (let i = 1; i < length; i++) {
     const actualOff = sequenceOffsets[i];
     const actual = getSemitoneOffset(sequence[i], rootMidi);
@@ -1151,6 +1192,23 @@ function handleConfirm() {
   }
 
   const isPerfect = correctCount === totalTestable;
+  const noteAcc = totalTestable > 0 ? correctCount / totalTestable : (isPerfect ? 1 : 0);
+
+  // Record session form / fatigue telemetry (difficulty-normalized accuracy + latency + replays)
+  if (fatigueMonitor) {
+    const rtMs = Math.max(350, performance.now() - trialReadyAtMs);
+    const noteReplays = slotReplayCounts.reduce((s, c) => s + (c || 0), 0);
+    const extraSeqReplays = Math.max(0, seqPlayCountForTrial - 1);
+    fatigueMonitor.recordTrial({
+      acc: noteAcc,
+      expectedAcc: expectedTrialAcc,
+      stageAvgAcc,
+      rtMs,
+      replays: noteReplays + extraSeqReplays + extraCadenceCountForTrial,
+      context: getFatigueContextKey()
+    });
+  }
+
   rec.trials.push(isPerfect);
   if (rec.trials.length > GOAL_TRIALS) {
     rec.trials.shift();
@@ -1299,6 +1357,32 @@ function renderArcadeStrip() {
     survBtn.textContent = `${hearts} ${survivalScore}${pb > 0 ? ` (PB ${pb})` : ""}`;
   } else {
     survBtn.textContent = "❤️ Survival";
+  }
+
+  // Gradual Session Form & Fatigue Telemetry (silent, non-intrusive)
+  const formPill = document.getElementById("form-pill");
+  const fatigueBanner = document.getElementById("fatigue-banner");
+  const fatigueText = document.getElementById("fatigue-banner-text");
+  if (formPill && fatigueBanner) {
+    const snap = fatigueMonitor ? fatigueMonitor.getSnapshot() : null;
+    const visTier = (settings.fatigueAlerts && snap) ? snap.visibleTier : 0;
+    if (visTier >= 1) {
+      formPill.classList.remove("hidden");
+      formPill.classList.toggle("is-tier2", visTier >= 2);
+      formPill.textContent = visTier >= 2 ? "⏳ Fatigued?" : "⏳ Form dipping";
+    } else {
+      formPill.classList.add("hidden");
+      formPill.classList.remove("is-tier2");
+    }
+
+    if (visTier >= 2 && fatigueText) {
+      const pacePart = snap.rtSlowPct >= 15 ? ` · +${snap.rtSlowPct}% slower` : "";
+      fatigueText.textContent =
+        `Sustained dip: last 16 at ${snap.recentAccPct}% vs ${snap.baseAccPct}% baseline${pacePart} — good spot to switch stages or wrap fresh?`;
+      fatigueBanner.classList.remove("hidden");
+    } else {
+      fatigueBanner.classList.add("hidden");
+    }
   }
 }
 
@@ -1885,6 +1969,9 @@ function renderStatsModal() {
     </div>
   `;
 
+  // Session Form & Fatigue Curve
+  renderSessionFormCard();
+
   // Auto-fade phase info
   const phase = getAutoFadePhase(metrics.n);
   document.getElementById("cadence-phase-pill").textContent =
@@ -1996,6 +2083,93 @@ function renderStatsModal() {
 
   clearDataArmed = false;
   document.getElementById("reset-stage-stats-btn").textContent = "Clear All Stage Data";
+}
+
+function renderSessionFormCard() {
+  const badge = document.getElementById("session-form-badge");
+  const chartEl = document.getElementById("session-form-chart");
+  const metricsEl = document.getElementById("session-form-metrics");
+  const noteEl = document.getElementById("session-form-note");
+  const resetBtn = document.getElementById("reset-session-baseline-btn");
+  if (!badge || !chartEl || !metricsEl || !noteEl || !fatigueMonitor) return;
+
+  const snap = fatigueMonitor.getSnapshot();
+  badge.textContent = `${snap.statusLabel} (${snap.n}t)`;
+  badge.className = `form-status-badge${
+    snap.phase === "steady" ? " is-steady"
+    : snap.phase === "dipping" ? " is-dipping"
+    : snap.phase === "sustained" ? " is-sustained"
+    : ""
+  }`;
+  if (resetBtn) resetBtn.disabled = snap.n === 0;
+
+  // Sparkline SVG (8-trial moving average)
+  const pts = snap.curve || [];
+  if (pts.length < 3) {
+    chartEl.innerHTML = `<div class="session-form-empty">Complete at least 3 trials in this stage to plot your live Warm-up → Peak → Tail curve.</div>`;
+  } else {
+    const W = 300;
+    const H = 72;
+    const padX = 8;
+    const padY = 8;
+    const maxT = Math.max(pts.length, snap.minEvalTrials);
+    const xOf = (t) => padX + ((t - 1) / Math.max(1, maxT - 1)) * (W - padX * 2);
+    const yOf = (pct) => padY + (1 - clamp(pct, 0, 100) / 100) * (H - padY * 2);
+
+    const warmEndX = xOf(Math.min(snap.warmupTrials, maxT));
+    const polyPts = pts.map((p) => `${xOf(p.t).toFixed(1)},${yOf(p.accPct).toFixed(1)}`).join(" ");
+    const lastPt = pts[pts.length - 1];
+    const lineColor = snap.tier === 2 ? "#fb923c" : snap.tier === 1 ? "#fbbf24" : "#38bdf8";
+
+    let baseLineSvg = "";
+    if (snap.baseAccPct !== null) {
+      const by = yOf(snap.baseAccPct).toFixed(1);
+      baseLineSvg = `<line x1="${warmEndX.toFixed(1)}" y1="${by}" x2="${W - padX}" y2="${by}" stroke="#34d399" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7" />`;
+    }
+
+    chartEl.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Session accuracy curve">
+        <rect x="${padX}" y="${padY}" width="${Math.max(4, warmEndX - padX).toFixed(1)}" height="${H - padY * 2}" fill="rgba(148,163,184,0.10)" rx="4" />
+        <line x1="${padX}" y1="${yOf(85).toFixed(1)}" x2="${W - padX}" y2="${yOf(85).toFixed(1)}" stroke="rgba(148,163,184,0.18)" stroke-width="1" />
+        ${baseLineSvg}
+        <polyline fill="none" stroke="${lineColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}" />
+        <circle cx="${xOf(lastPt.t).toFixed(1)}" cy="${yOf(lastPt.accPct).toFixed(1)}" r="3.4" fill="${lineColor}" />
+      </svg>
+    `;
+  }
+
+  const baseAccStr = snap.baseAccPct !== null ? `${snap.baseAccPct}%` : "—";
+  const recAccStr = snap.recentAccPct !== null ? `${snap.recentAccPct}%` : "—";
+  const paceStr = snap.baseRtSec !== null && snap.recentRtSec !== null
+    ? `${snap.baseRtSec}s→${snap.recentRtSec}s`
+    : "—";
+
+  metricsEl.innerHTML = `
+    <div class="form-metric-box">
+      <span class="form-metric-val">${baseAccStr}</span>
+      <span class="form-metric-lbl">Baseline Acc</span>
+    </div>
+    <div class="form-metric-box">
+      <span class="form-metric-val${snap.tier >= 1 ? " is-warn" : ""}">${recAccStr}</span>
+      <span class="form-metric-lbl">Last 16 Acc</span>
+    </div>
+    <div class="form-metric-box">
+      <span class="form-metric-val${snap.rtSlowPct >= 20 ? " is-warn" : ""}">${paceStr}</span>
+      <span class="form-metric-lbl">Median Pace</span>
+    </div>
+  `;
+
+  if (snap.n < snap.warmupTrials) {
+    noteEl.textContent = `Warm-up phase (trials 1–${snap.warmupTrials} excluded from baseline).`;
+  } else if (snap.n < snap.minEvalTrials) {
+    noteEl.textContent = `Building your stage baseline (${snap.minEvalTrials - snap.n} more trials before drift detection activates).`;
+  } else if (snap.tier === 2) {
+    noteEl.textContent = `Strong sustained drop vs. your earlier baseline (z=${snap.zComb}, replays ${snap.replayDelta >= 0 ? "+" : ""}${snap.replayDelta}/Q).`;
+  } else if (snap.tier === 1) {
+    noteEl.textContent = `Early form dip detected vs. your post-warmup baseline (z=${snap.zComb}). Recovers automatically if you bounce back.`;
+  } else {
+    noteEl.textContent = `Steady form vs. your post-warmup baseline (shaded band = warm-up; dashed green = baseline).`;
+  }
 }
 
 function openStatsModal() {
@@ -2146,6 +2320,8 @@ function renderSettingsModal() {
   // Checkboxes
   document.getElementById("toggle-allow-repeats").checked = settings.allowRepeats;
   document.getElementById("toggle-autoplay").checked = settings.autoPlay;
+  const fatigueToggle = document.getElementById("toggle-fatigue-alerts");
+  if (fatigueToggle) fatigueToggle.checked = settings.fatigueAlerts !== false;
 }
 
 function toggleAllowedDegreeInSettings(semitone) {
@@ -2390,6 +2566,24 @@ function bindEvents() {
   document.getElementById("toggle-autoplay").addEventListener("change", (e) => {
     settings.autoPlay = e.target.checked;
     saveSettings();
+  });
+
+  document.getElementById("toggle-fatigue-alerts").addEventListener("change", (e) => {
+    settings.fatigueAlerts = e.target.checked;
+    saveSettings();
+    renderArcadeStrip();
+  });
+
+  document.getElementById("form-pill").addEventListener("click", openStatsModal);
+  document.getElementById("fatigue-details-btn").addEventListener("click", openStatsModal);
+  document.getElementById("fatigue-dismiss-btn").addEventListener("click", () => {
+    if (fatigueMonitor) fatigueMonitor.dismissForSession();
+    renderArcadeStrip();
+  });
+  document.getElementById("reset-session-baseline-btn").addEventListener("click", () => {
+    if (fatigueMonitor) fatigueMonitor.reset(getFatigueContextKey());
+    renderArcadeStrip();
+    renderStatsModal();
   });
 
   // Keyboard shortcuts

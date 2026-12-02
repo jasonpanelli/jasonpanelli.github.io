@@ -7,9 +7,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Solfege Ear Trainer</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-  <script src="../shared/studio-state.js"></script>
+  <script src="../shared/studio-state.js?v=4"></script>
+  <script src="fatigue.js?v=4"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -69,11 +70,12 @@
       </div>
     </button>
 
-    <!-- Silent Arcade Strip (Combo + Nemesis Bounty + 3-Heart Survival) -->
+    <!-- Silent Arcade Strip (Combo + Nemesis Bounty + Session Form + 3-Heart Survival) -->
     <div class="arcade-strip" id="arcade-strip">
       <div class="arcade-left">
         <span id="combo-pill" class="arcade-pill combo-pill hidden">🔥 0×</span>
         <span id="nemesis-pill" class="arcade-pill nemesis-pill hidden" title="Get 5 right on your top confusion pair to clear bounty">🎯 Nemesis</span>
+        <button id="form-pill" class="arcade-pill form-pill hidden" type="button" title="Tap to inspect session form & fatigue curve">⏳ Form dipping</button>
       </div>
       <button id="survival-toggle-btn" class="arcade-pill survival-btn" type="button" title="Toggle 3-Heart Survival Arcade Mode">
         ❤️ Survival
@@ -82,6 +84,14 @@
 
     <!-- Main Practice Surface -->
     <main class="main-content">
+      <!-- Gradual Fatigue Hint (Tier 2 only, dismissible for session) -->
+      <section id="fatigue-banner" class="fatigue-banner hidden" aria-live="polite">
+        <div class="fatigue-banner-text" id="fatigue-banner-text"></div>
+        <div class="fatigue-banner-actions">
+          <button id="fatigue-details-btn" class="fatigue-link-btn" type="button">Curve</button>
+          <button id="fatigue-dismiss-btn" class="fatigue-link-btn is-muted" type="button">Dismiss</button>
+        </div>
+      </section>
       <!-- Primary Playback Row -->
       <section class="playback-bar" aria-label="Sequence playback">
         <button id="play-sequence-btn" class="btn btn-primary play-seq-btn" type="button" disabled>
@@ -175,6 +185,19 @@
         <div id="run-complete-callout" class="run-complete-callout hidden"></div>
 
         <div id="stats-overview-cards" class="stats-overview-cards"></div>
+
+        <div id="session-form-group" class="setting-group session-form-card">
+          <div class="setting-header">
+            <span class="setting-title">Session Form &amp; Fatigue Curve</span>
+            <span id="session-form-badge" class="form-status-badge">Warming up</span>
+          </div>
+          <div id="session-form-chart" class="session-form-chart"></div>
+          <div id="session-form-metrics" class="session-form-metrics"></div>
+          <div class="session-form-foot">
+            <span id="session-form-note" class="info-note"></span>
+            <button id="reset-session-baseline-btn" class="text-btn" type="button">Reset Baseline</button>
+          </div>
+        </div>
 
         <div class="setting-group">
           <div class="setting-header">
@@ -399,6 +422,14 @@
             </div>
             <input type="checkbox" id="toggle-autoplay" checked />
           </label>
+
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">Gradual fatigue drift alerts</span>
+              <span class="toggle-sub">Subtle indicator after sustained accuracy + pace drop vs. session baseline</span>
+            </div>
+            <input type="checkbox" id="toggle-fatigue-alerts" checked />
+          </label>
         </div>
 
         <div class="setting-footer-actions">
@@ -409,6 +440,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
