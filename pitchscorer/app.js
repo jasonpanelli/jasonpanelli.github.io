@@ -54,6 +54,9 @@
   let livePlayStartSec = 0;
   let livePlaySpeed = 1.0;
   let liveCurrentSongSec = 0;
+  let songEchoDelaySec = 3;     // 0 | 3 | 5
+  let songEchoPhase = "idle";   // "idle" | "listening" | "holding" | "recording"
+  let songEchoRaf = null;
 
   // --- Storage ---
   function loadSettings() {
@@ -151,6 +154,18 @@
     if (playheadRaf) {
       cancelAnimationFrame(playheadRaf);
       playheadRaf = null;
+    }
+    if (songEchoRaf) {
+      cancelAnimationFrame(songEchoRaf);
+      songEchoRaf = null;
+    }
+    songEchoPhase = "idle";
+    const echoBanner = document.getElementById("song-echo-banner");
+    if (echoBanner) echoBanner.classList.add("hidden");
+    const echoBtn = document.getElementById("song-echo-btn");
+    if (echoBtn) {
+      echoBtn.classList.remove("is-active");
+      echoBtn.textContent = "🗣️ Echo Drill";
     }
     const ph = document.getElementById("timeline-playhead");
     if (ph) ph.classList.add("hidden");
@@ -868,14 +883,29 @@
 
   function updateLiveButtonsState() {
     const hasBacking = Boolean(instAudioBuffer || refAudioBuffer || instFileUrl || refFileUrl);
+    const hasRefAudio = Boolean(refAudioBuffer || refFileUrl);
     document.getElementById("live-preview-btn").disabled = !hasBacking;
     document.getElementById("live-record-btn").disabled = !(hasBacking || refPoints);
+    const echoBtn = document.getElementById("song-echo-btn");
+    if (echoBtn) echoBtn.disabled = !hasRefAudio;
   }
 
   function updateSectionDurationLabel() {
     const s = Math.max(0, Number(document.getElementById("loop-start-input").value) || 0);
     const e = Math.max(s + 1, Number(document.getElementById("loop-end-input").value) || s + 10);
-    document.getElementById("section-dur-label").textContent = `${formatTime(s)} → ${formatTime(e)} (${(e - s).toFixed(1)}s)`;
+    const dur = e - s;
+    document.getElementById("section-dur-label").textContent = `${formatTime(s)} → ${formatTime(e)} (${dur.toFixed(1)}s)`;
+
+    const echoHint = document.getElementById("song-echo-hint");
+    if (echoHint) {
+      if (dur > 15) {
+        echoHint.textContent = `Window is ${dur.toFixed(0)}s — Echo Drill works best on 4–12s phrases!`;
+        echoHint.classList.add("is-long");
+      } else {
+        echoHint.textContent = "Hear Ref → Silent Hold → Sing w/ Instrumental Only (best on 4–12s phrases)";
+        echoHint.classList.remove("is-long");
+      }
+    }
 
     const total = Math.max(1, getTotalSongDuration());
     const win = document.getElementById("timeline-window");
@@ -1279,7 +1309,7 @@
     if (ph) ph.classList.remove("hidden");
 
     const tick = () => {
-      if (!isLoopPlaying && !isLiveRecording) {
+      if (!isLoopPlaying && !isLiveRecording && songEchoPhase !== "listening") {
         if (ph) ph.classList.add("hidden");
         return;
       }
@@ -1375,7 +1405,7 @@
     }
   }
 
-  function playBackingSection(startSec, durSec, speed, blend) {
+  function playBackingSection(startSec, durSec, speed, blend, { allowRefFallback = true } = {}) {
     // Use pitch-preserved HTMLAudioElement when slowed (<100%) so key never shifts!
     if (speed !== 1) {
       const startEl = (url, vol) => {
@@ -1393,8 +1423,8 @@
       if (instFileUrl) {
         startEl(instFileUrl, 0.85);
         if (refFileUrl && blend > 0) startEl(refFileUrl, blend * 0.85);
-      } else if (refFileUrl) {
-        startEl(refFileUrl, Math.max(0.25, blend));
+      } else if (refFileUrl && (allowRefFallback || blend > 0)) {
+        startEl(refFileUrl, allowRefFallback ? Math.max(0.25, blend) : blend);
       }
       return;
     }
@@ -1418,28 +1448,12 @@
     if (instAudioBuffer) {
       startBuf(instAudioBuffer, 0.85);
       if (refAudioBuffer && blend > 0) startBuf(refAudioBuffer, blend * 0.85);
-    } else if (refAudioBuffer) {
-      startBuf(refAudioBuffer, Math.max(0.25, blend));
+    } else if (refAudioBuffer && (allowRefFallback || blend > 0)) {
+      startBuf(refAudioBuffer, allowRefFallback ? Math.max(0.25, blend) : blend);
     }
   }
 
-  async function toggleLiveRecord() {
-    if (isLiveRecording) {
-      await finishLiveRecord();
-      return;
-    }
-
-    showError("");
-    stopPlayback();
-
-    try {
-      await recorder.requestPermission();
-    } catch {
-      showError("Microphone permission denied. Enable microphone access to use Live Mic Mode.");
-      return;
-    }
-
-    const { startSec, durSec, speed, blend } = getLiveLoopBounds();
+  async function beginLiveRecordingSession({ startSec, durSec, speed, blend, allowRefFallback = true, bannerNote = null }) {
     liveSpeed = speed;
     userStartOffsetSec = startSec;
     livePitchTrail = [];
@@ -1453,11 +1467,13 @@
     const banner = document.getElementById("live-rec-banner");
     const recText = document.getElementById("live-rec-text");
     banner.classList.remove("hidden");
-    recText.textContent = settings.blindLive
-      ? `Recording ${formatTime(startSec)} → ${formatTime(startSec + durSec)} (blind mode)…`
-      : "Listening… sing along with the scrolling guide";
+    recText.textContent = bannerNote || (
+      settings.blindLive
+        ? `Recording ${formatTime(startSec)} → ${formatTime(startSec + durSec)} (blind mode)…`
+        : "Listening… sing along with the scrolling guide"
+    );
 
-    playBackingSection(startSec, durSec, speed, blend);
+    playBackingSection(startSec, durSec, speed, blend, { allowRefFallback });
     animatePlayhead(startSec, durSec, speed);
 
     await recorder.start({
@@ -1505,6 +1521,128 @@
       if (isLiveRecording) finishLiveRecord();
     }, realMs);
     liveTimers.push(tEnd);
+  }
+
+  async function toggleSongEchoDrill() {
+    if (isLiveRecording) {
+      await finishLiveRecord();
+      return;
+    }
+    if (songEchoPhase === "listening" || songEchoPhase === "holding") {
+      stopPlayback();
+      return;
+    }
+
+    showError("");
+    stopPlayback();
+
+    // Request mic permission upfront on user click so auto-record starts cleanly after silent hold!
+    try {
+      await recorder.requestPermission();
+    } catch {
+      showError("Microphone permission denied. Enable microphone access to run Echo Drill.");
+      return;
+    }
+
+    const { startSec, durSec, speed } = getLiveLoopBounds();
+    const echoBtn = document.getElementById("song-echo-btn");
+    const echoBanner = document.getElementById("song-echo-banner");
+    const echoStatus = document.getElementById("song-echo-status-text");
+    const echoCount = document.getElementById("song-echo-countdown");
+    const echoFill = document.getElementById("song-echo-bar-fill");
+
+    songEchoPhase = "listening";
+    echoBtn.classList.add("is-active");
+    echoBtn.textContent = "✕ Cancel Echo";
+    echoBanner.classList.remove("hidden");
+    echoBanner.classList.add("is-listening");
+    echoStatus.textContent = "🎧 Step 1: Listen to Reference Vocal…";
+    echoCount.textContent = "Listen";
+    echoFill.style.width = "100%";
+
+    livePitchTrail = [];
+    liveRecentMidis = [];
+    // Phase 1: Play section with Reference Vocal clearly audible (85%)
+    playBackingSection(startSec, durSec, speed, 0.85, { allowRefFallback: true });
+    animatePlayhead(startSec, durSec, speed);
+
+    const listenRealMs = (durSec / speed) * 1000;
+    const tAfterListen = setTimeout(() => {
+      if (songEchoPhase !== "listening") return;
+      // Stop reference audio cleanly before silent hold
+      activePlaybackSources.forEach((s) => { try { s.stop(); } catch {} });
+      activePlaybackSources = [];
+      activeAudioElements.forEach((el) => { try { el.pause(); } catch {} });
+      activeAudioElements = [];
+      if (playheadRaf) { cancelAnimationFrame(playheadRaf); playheadRaf = null; }
+      renderLiveGuideCanvas(startSec);
+
+      const startYourTurn = () => {
+        if (songEchoPhase !== "holding" && songEchoPhase !== "listening") return;
+        songEchoPhase = "recording";
+        echoBanner.classList.add("hidden");
+        echoBtn.classList.remove("is-active");
+        echoBtn.textContent = "🗣️ Echo Drill";
+        const hasInst = Boolean(instAudioBuffer || instFileUrl);
+        beginLiveRecordingSession({
+          startSec,
+          durSec,
+          speed,
+          blend: 0, // MUTE reference vocal for Your Turn!
+          allowRefFallback: false,
+          bannerNote: hasInst
+            ? "🎤 Your turn! Singing with Instrumental Only…"
+            : "🎤 Your turn! Singing a cappella (no instrumental loaded)…"
+        });
+      };
+
+      if (songEchoDelaySec <= 0) {
+        startYourTurn();
+        return;
+      }
+
+      // Phase 2: Silent Hold Countdown
+      songEchoPhase = "holding";
+      echoBanner.classList.remove("is-listening");
+      echoStatus.textContent = "🧠 Step 2: Hold the phrase silently in your ear…";
+      const holdMs = songEchoDelaySec * 1000;
+      const holdStart = performance.now();
+
+      const tickHold = () => {
+        if (songEchoPhase !== "holding") return;
+        const elapsed = performance.now() - holdStart;
+        const remMs = Math.max(0, holdMs - elapsed);
+        echoCount.textContent = `${Math.ceil(remMs / 1000)}s`;
+        echoFill.style.width = `${Math.max(0, (remMs / holdMs) * 100).toFixed(1)}%`;
+        if (remMs <= 0) {
+          startYourTurn();
+          return;
+        }
+        songEchoRaf = requestAnimationFrame(tickHold);
+      };
+      songEchoRaf = requestAnimationFrame(tickHold);
+    }, listenRealMs + 60);
+    liveTimers.push(tAfterListen);
+  }
+
+  async function toggleLiveRecord() {
+    if (isLiveRecording) {
+      await finishLiveRecord();
+      return;
+    }
+
+    showError("");
+    stopPlayback();
+
+    try {
+      await recorder.requestPermission();
+    } catch {
+      showError("Microphone permission denied. Enable microphone access to use Live Mic Mode.");
+      return;
+    }
+
+    const { startSec, durSec, speed, blend } = getLiveLoopBounds();
+    await beginLiveRecordingSession({ startSec, durSec, speed, blend, allowRefFallback: true });
   }
 
   async function finishLiveRecord() {
@@ -1775,6 +1913,15 @@
       startPreviewLoopCycle();
     });
     document.getElementById("live-record-btn").addEventListener("click", toggleLiveRecord);
+    document.getElementById("song-echo-btn").addEventListener("click", toggleSongEchoDrill);
+    document.querySelectorAll("#song-echo-delay-control .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        songEchoDelaySec = Number(b.dataset.delay);
+        document.querySelectorAll("#song-echo-delay-control .seg-btn").forEach((x) => {
+          x.classList.toggle("active", Number(x.dataset.delay) === songEchoDelaySec);
+        });
+      });
+    });
 
     // Scorecard Actions
     document.getElementById("play-window-btn").addEventListener("click", togglePlaySelection);

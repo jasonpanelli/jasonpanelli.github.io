@@ -13,6 +13,7 @@
   const SOLFEGE_PROGRESS_KEY = "solfegeTrainerProgress_v1";
   const SOLFEGE_SETTINGS_KEY = "solfegeTrainerSettings_v2";
   const SIGHTSING_PROGRESS_KEY = "sightSingProgress_v1";
+  const ECHO_PROGRESS_KEY = "delayedEchoProgress_v1";
   const SIGHTSING_SETTINGS_KEY = "sightSingSettings_v1";
   const VOCAL_GOALS_KEY = "vocalTrainerGoals_v1";
   const SCORER_HISTORY_KEY = "pitchScorerHistory_v1";
@@ -619,6 +620,7 @@
       solfegeProgress: safeRead(SOLFEGE_PROGRESS_KEY, {}),
       solfegeSettings: safeRead(SOLFEGE_SETTINGS_KEY, null),
       sightSingProgress: safeRead(SIGHTSING_PROGRESS_KEY, {}),
+      delayedEchoProgress: safeRead(ECHO_PROGRESS_KEY, {}),
       sightSingSettings: safeRead(SIGHTSING_SETTINGS_KEY, null),
       vocalGoals: safeRead(VOCAL_GOALS_KEY, {}),
       pitchScorerHistory: safeRead(SCORER_HISTORY_KEY, [])
@@ -640,6 +642,9 @@
     }
     if (bundle.sightSingProgress && typeof bundle.sightSingProgress === "object") {
       localStorage.setItem(SIGHTSING_PROGRESS_KEY, JSON.stringify(bundle.sightSingProgress));
+    }
+    if (bundle.delayedEchoProgress && typeof bundle.delayedEchoProgress === "object") {
+      localStorage.setItem(ECHO_PROGRESS_KEY, JSON.stringify(bundle.delayedEchoProgress));
     }
     if (bundle.sightSingSettings && typeof bundle.sightSingSettings === "object") {
       localStorage.setItem(SIGHTSING_SETTINGS_KEY, JSON.stringify(bundle.sightSingSettings));

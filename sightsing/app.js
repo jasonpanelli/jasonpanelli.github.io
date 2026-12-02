@@ -12,6 +12,7 @@
   const GOAL_ACCURACY = 85;
   const SETTINGS_KEY = "sightSingSettings_v1";
   const PROGRESS_KEY = "sightSingProgress_v1";
+  const ECHO_PROGRESS_KEY = "delayedEchoProgress_v1";
 
   const SOLFEGE_NAMES = ["do", "ra", "re", "me", "mi", "fa", "se", "so", "le", "la", "te", "ti"];
   const NOTE_NAMES_DISPLAY = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -57,6 +58,8 @@
   ];
 
   const DEFAULT_SETTINGS = {
+    mode: "sight",         // "sight" | "echo"
+    echoDelaySec: 5,       // 3 | 5 | 8
     activeStageId: "stage-1",
     voiceRange: "tenor",
     toleranceCents: 25,
@@ -67,7 +70,8 @@
   };
 
   let settings = loadSettings();
-  let progressMap = loadProgress();
+  let sightProgressMap = loadProgressKey(PROGRESS_KEY);
+  let echoProgressMap = loadProgressKey(ECHO_PROGRESS_KEY);
 
   // Audio (Tone.js Salamander Piano + Synth fallback)
   const SALAMANDER_URLS = {
@@ -85,6 +89,9 @@
   // Mic & playback
   const recorder = new PE.RawMicRecorder();
   let isRecording = false;
+  let echoPhase = "idle"; // "idle" | "listening" | "holding" | "recording"
+  let echoTimers = [];
+  let echoRaf = null;
   let playbackAudioCtx = null;
   let activeVoiceSrc = null;
 
@@ -105,6 +112,8 @@
       if (!raw) return { ...DEFAULT_SETTINGS };
       const p = JSON.parse(raw);
       return {
+        mode: p.mode === "echo" ? "echo" : "sight",
+        echoDelaySec: [3, 5, 8].includes(Number(p.echoDelaySec)) ? Number(p.echoDelaySec) : 5,
         activeStageId: STAGES.some((s) => s.id === p.activeStageId) ? p.activeStageId : "stage-1",
         voiceRange: VOICE_RANGES[p.voiceRange] ? p.voiceRange : "tenor",
         toleranceCents: [20, 25, 35].includes(Number(p.toleranceCents)) ? Number(p.toleranceCents) : 25,
@@ -122,24 +131,32 @@
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
   }
 
-  function loadProgress() {
+  function loadProgressKey(key) {
     try {
-      const raw = localStorage.getItem(PROGRESS_KEY);
+      const raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : {};
     } catch {
       return {};
     }
   }
 
+  function getActiveProgressMap() {
+    return settings.mode === "echo" ? echoProgressMap : sightProgressMap;
+  }
+
   function saveProgress() {
-    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progressMap)); } catch {}
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(sightProgressMap));
+      localStorage.setItem(ECHO_PROGRESS_KEY, JSON.stringify(echoProgressMap));
+    } catch {}
   }
 
   function getStageProgress(stageId) {
-    if (!progressMap[stageId]) {
-      progressMap[stageId] = { trials: [], totalTrials: 0, mastered: false, offsetStats: {} };
+    const map = getActiveProgressMap();
+    if (!map[stageId]) {
+      map[stageId] = { trials: [], totalTrials: 0, mastered: false, offsetStats: {} };
     }
-    const rec = progressMap[stageId];
+    const rec = map[stageId];
     if (!Array.isArray(rec.trials)) rec.trials = [];
     if (!rec.offsetStats) rec.offsetStats = {};
     return rec;
@@ -462,7 +479,40 @@
     return name;
   }
 
+  function cancelEchoFlow() {
+    echoTimers.forEach((t) => clearTimeout(t));
+    echoTimers = [];
+    if (echoRaf) {
+      cancelAnimationFrame(echoRaf);
+      echoRaf = null;
+    }
+    echoPhase = "idle";
+    const hb = document.getElementById("hold-banner");
+    if (hb) hb.classList.add("hidden");
+    if (!isRecording) {
+      updatePrimaryActionButton();
+    }
+  }
+
+  function updatePrimaryActionButton() {
+    const singBtn = document.getElementById("sing-btn");
+    if (!singBtn) return;
+    singBtn.classList.remove("is-recording");
+    if (isRecording) {
+      singBtn.classList.add("is-recording");
+      singBtn.textContent = "■ Stop & Score";
+    } else if (echoPhase === "listening" || echoPhase === "holding") {
+      singBtn.classList.add("is-recording");
+      singBtn.textContent = "✕ Cancel Echo";
+    } else if (settings.mode === "echo") {
+      singBtn.textContent = `▶ Hear & Hold (${settings.echoDelaySec}s)`;
+    } else {
+      singBtn.textContent = "● Sing Sequence";
+    }
+  }
+
   function generatePrompt({ forceModulate = false, advanceBlock = false } = {}) {
+    cancelEchoFlow();
     stopPlayback();
     const stage = getActiveStage();
     const range = getRangeBounds();
@@ -514,32 +564,19 @@
     }
   }
 
-  async function toggleSingRecord() {
-    if (isRecording) {
-      await finishSingRecord();
-      return;
-    }
-
-    showMicError("");
-    stopPlayback();
-    try {
-      await recorder.requestPermission();
-    } catch {
-      showMicError("Microphone permission denied. Allow microphone access to sight-sing.");
-      return;
-    }
-
+  async function beginLiveRecording(promptMsg = null) {
     isRecording = true;
-    const singBtn = document.getElementById("sing-btn");
-    singBtn.classList.add("is-recording");
-    singBtn.textContent = "■ Stop & Score";
+    if (settings.mode === "echo") echoPhase = "recording";
+    updatePrimaryActionButton();
 
     const banner = document.getElementById("rec-banner");
     const statusText = document.getElementById("rec-status-text");
     banner.classList.remove("hidden");
-    statusText.textContent = settings.blindMode
-      ? "Listening (blind mode)… sing each note cleanly at your own pace"
-      : "Listening…";
+    statusText.textContent = promptMsg || (
+      settings.blindMode
+        ? "Listening (blind mode)… sing each note cleanly at your own pace"
+        : "Listening…"
+    );
 
     await recorder.start({
       onLevel: (rms) => {
@@ -553,11 +590,128 @@
     });
   }
 
+  async function startDelayedEchoFlow() {
+    if (!isAudioReady || !instrument || sequenceMidis.length === 0) {
+      showMicError("Piano is still loading — give it a second and try again.");
+      return;
+    }
+    showMicError("");
+    cancelEchoFlow();
+    stopPlayback();
+
+    // Request mic permission upfront on user tap so auto-record works hands-free after silent hold!
+    try {
+      await recorder.requestPermission();
+    } catch {
+      showMicError("Microphone permission denied. Allow microphone access to sing.");
+      return;
+    }
+
+    await ensureToneStarted();
+    const gen = playbackGen;
+    echoPhase = "listening";
+    updatePrimaryActionButton();
+
+    const holdBanner = document.getElementById("hold-banner");
+    const holdStatus = document.getElementById("hold-status-text");
+    const holdNum = document.getElementById("hold-countdown-num");
+    const holdFill = document.getElementById("hold-bar-fill");
+    holdBanner.classList.remove("hidden");
+    holdBanner.classList.add("is-listening");
+    holdStatus.textContent = "🎵 Listen carefully…";
+    holdNum.textContent = "Listen";
+    holdFill.style.width = "100%";
+
+    let startDelayMs = 0;
+    const rec = getStageProgress(settings.activeStageId);
+    const shouldCadence =
+      settings.cadenceFreq === "every" ||
+      (settings.cadenceFreq === "keychange" && justModulated) ||
+      (settings.cadenceFreq === "auto" && (rec.trials.length < 50 || justModulated));
+
+    if (shouldCadence && settings.cadenceFreq !== "manual") {
+      const cadType = settings.cadenceFreq === "auto" && rec.trials.length >= 150 ? "tonic" : "full";
+      const chords = buildCadenceChords(currentRootMidi, cadType);
+      chords.forEach((c) => {
+        const t = setTimeout(() => {
+          if (gen !== playbackGen || echoPhase !== "listening") return;
+          instrument.triggerAttackRelease(c.notes.map(midiToToneNote), c.duration, undefined, 0.62);
+        }, c.delayMs);
+        activeTimeouts.push(t);
+      });
+      startDelayMs = cadType === "tonic" ? 780 : 1920;
+    }
+
+    const noteStepMs = 620;
+    sequenceMidis.forEach((midi, idx) => {
+      const t = setTimeout(() => {
+        if (gen !== playbackGen || echoPhase !== "listening") return;
+        instrument.triggerAttackRelease(midiToToneNote(midi), "2n", undefined, 0.88);
+      }, startDelayMs + idx * noteStepMs);
+      activeTimeouts.push(t);
+    });
+
+    const listenDoneMs = startDelayMs + sequenceMidis.length * noteStepMs + 220;
+    const tHold = setTimeout(() => {
+      if (gen !== playbackGen || echoPhase !== "listening") return;
+      echoPhase = "holding";
+      holdBanner.classList.remove("is-listening");
+      holdStatus.textContent = "🧠 Hold silently in your inner ear…";
+
+      const holdMs = settings.echoDelaySec * 1000;
+      const holdStart = performance.now();
+
+      const tickHold = () => {
+        if (echoPhase !== "holding") return;
+        const elapsed = performance.now() - holdStart;
+        const remMs = Math.max(0, holdMs - elapsed);
+        const remSec = Math.ceil(remMs / 1000);
+        holdNum.textContent = `${remSec}s`;
+        holdFill.style.width = `${Math.max(0, (remMs / holdMs) * 100).toFixed(1)}%`;
+
+        if (remMs <= 0) {
+          holdBanner.classList.add("hidden");
+          beginLiveRecording("🎤 Sing it back now at your own pace!");
+          return;
+        }
+        echoRaf = requestAnimationFrame(tickHold);
+      };
+      echoRaf = requestAnimationFrame(tickHold);
+    }, listenDoneMs);
+    echoTimers.push(tHold);
+  }
+
+  async function toggleSingRecord() {
+    if (isRecording) {
+      await finishSingRecord();
+      return;
+    }
+    if (echoPhase === "listening" || echoPhase === "holding") {
+      cancelEchoFlow();
+      stopPlayback();
+      return;
+    }
+    if (settings.mode === "echo") {
+      await startDelayedEchoFlow();
+      return;
+    }
+
+    showMicError("");
+    stopPlayback();
+    try {
+      await recorder.requestPermission();
+    } catch {
+      showMicError("Microphone permission denied. Allow microphone access to sight-sing.");
+      return;
+    }
+
+    await beginLiveRecording();
+  }
+
   async function finishSingRecord() {
     isRecording = false;
-    const singBtn = document.getElementById("sing-btn");
-    singBtn.classList.remove("is-recording");
-    singBtn.textContent = "● Sing Sequence";
+    echoPhase = "idle";
+    updatePrimaryActionButton();
     document.getElementById("rec-banner").classList.add("hidden");
 
     const rec = recorder.stop(0.05);
@@ -671,6 +825,22 @@
     const rootDisp = currentRootMidi !== null ? PE.midiToDisplayName(currentRootMidi) : "C4";
     document.getElementById("key-meta-pill").textContent = `Key of ${keyName} (do = ${rootDisp})`;
 
+    const isEcho = settings.mode === "echo";
+    document.querySelectorAll(".mode-tab").forEach((t) => {
+      const active = t.dataset.mode === settings.mode;
+      t.classList.toggle("active", active);
+      t.setAttribute("aria-selected", String(active));
+    });
+    document.getElementById("echo-delay-strip").classList.toggle("hidden", !isEcho);
+    document.querySelectorAll("#echo-delay-control .seg-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.delay) === settings.echoDelaySec);
+    });
+    document.getElementById("instruction-text").innerHTML = isEcho
+      ? `Tap <strong>Hear &amp; Hold</strong>, internalize silently for ${settings.echoDelaySec}s, then sing it back:`
+      : "Hear <strong>do</strong>, then sing these notes at your own pace:";
+
+    updatePrimaryActionButton();
+
     const bs = getBlockSize();
     document.getElementById("block-meta-text").textContent =
       bs === Infinity ? "Fixed key" : `${justModulated ? "New key" : "Key"} (${trialsInKey}/${bs})`;
@@ -683,6 +853,7 @@
     const stage = getActiveStage();
     const range = getRangeBounds();
     const validOffsets = stage.offsets.filter((o) => currentRootMidi + o >= range.min && currentRootMidi + o <= range.max);
+    const hideEchoTarget = settings.mode === "echo" && !lastTake;
 
     grid.dataset.count = String(sequenceOffsets.length);
     grid.innerHTML = "";
@@ -690,12 +861,13 @@
     sequenceOffsets.forEach((off, idx) => {
       const card = document.createElement("div");
       const scoredNote = lastTake ? lastTake.score.notes[idx] : null;
-      card.className = `prompt-card${idx === 0 ? " is-root" : ""}${scoredNote ? ` tier-${scoredNote.tier}` : ""}`;
+      const isHiddenCard = hideEchoTarget && idx > 0;
+      card.className = `prompt-card${idx === 0 ? " is-root" : ""}${isHiddenCard ? " is-hidden-echo" : ""}${scoredNote ? ` tier-${scoredNote.tier}` : ""}`;
 
-      const solfLabel = idx === 0 ? "do" : formatOffsetSolfege(off, validOffsets);
+      const solfLabel = isHiddenCard ? "?" : (idx === 0 ? "do" : formatOffsetSolfege(off, validOffsets));
       const targetDisp = PE.midiToDisplayName(sequenceMidis[idx]);
 
-      let subHtml = `<span class="pc-sub">${idx === 0 ? `root · ${targetDisp}` : lastTake ? targetDisp : "sing"}</span>`;
+      let subHtml = `<span class="pc-sub">${idx === 0 ? `root · ${targetDisp}` : isHiddenCard ? "recall" : lastTake ? targetDisp : "sing"}</span>`;
       let centsHtml = "";
       if (scoredNote) {
         const cStr = scoredNote.cents === null
@@ -954,17 +1126,39 @@
   }
 
   function bindEvents() {
+    // Mode Switcher (Sight-Sing | Delayed Echo)
+    document.querySelectorAll(".mode-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        if (isRecording || echoPhase !== "idle") return;
+        const nextMode = tab.dataset.mode === "echo" ? "echo" : "sight";
+        if (nextMode === settings.mode) return;
+        settings.mode = nextMode;
+        saveSettings();
+        generatePrompt({ forceModulate: false });
+      });
+    });
+
+    // Delayed Echo Silent Hold selector (3s | 5s | 8s)
+    document.querySelectorAll("#echo-delay-control .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (isRecording || echoPhase !== "idle") return;
+        settings.echoDelaySec = Number(btn.dataset.delay);
+        saveSettings();
+        renderAll();
+      });
+    });
+
     document.getElementById("play-root-btn").addEventListener("click", playRootNoteOnly);
     document.getElementById("play-cadence-btn").addEventListener("click", () => playCadenceAndRoot("full"));
     document.getElementById("refresh-btn").addEventListener("click", () => {
       generatePrompt({ advanceBlock: Boolean(lastTake) });
-      if (settings.autoPlay && isAudioReady) playReferenceForNewPrompt();
+      if (settings.mode === "sight" && settings.autoPlay && isAudioReady) playReferenceForNewPrompt();
     });
 
     document.getElementById("sing-btn").addEventListener("click", toggleSingRecord);
     document.getElementById("next-btn").addEventListener("click", () => {
       generatePrompt({ advanceBlock: true });
-      if (settings.autoPlay && isAudioReady) playReferenceForNewPrompt();
+      if (settings.mode === "sight" && settings.autoPlay && isAudioReady) playReferenceForNewPrompt();
     });
 
     document.getElementById("play-take-btn").addEventListener("click", playUserTake);
@@ -975,7 +1169,8 @@
       document.getElementById("next-btn").classList.add("hidden");
       document.getElementById("sing-btn").classList.remove("hidden");
       renderPromptCards();
-      if (settings.autoPlay && isAudioReady) playRootNoteOnly();
+      updatePrimaryActionButton();
+      if (settings.mode === "sight" && settings.autoPlay && isAudioReady) playRootNoteOnly();
     });
 
     // Modals
@@ -1003,7 +1198,7 @@
       if (e.target === e.currentTarget) closeStats();
     });
     document.getElementById("reset-stage-stats-btn").addEventListener("click", () => {
-      delete progressMap[settings.activeStageId];
+      delete getActiveProgressMap()[settings.activeStageId];
       saveProgress();
       renderAll();
       renderStatsModal();

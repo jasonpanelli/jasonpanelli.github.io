@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Song Pitch Scorer</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
   <script src="../shared/pitch-engine.js?v=7"></script>
-  <script src="../shared/studio-state.js?v=5"></script>
+  <script src="../shared/studio-state.js?v=6"></script>
   <script src="audio-cache.js?v=4"></script>
 </head>
 <body>
@@ -225,6 +225,31 @@
           </label>
           <button id="live-preview-btn" class="btn btn-secondary" type="button" disabled>▶ Play Loop</button>
           <button id="live-record-btn" class="btn btn-record" type="button" disabled>● Record & Score</button>
+        </div>
+
+        <!-- Delayed Call-and-Response (Song Echo Drill) -->
+        <div class="echo-drill-card">
+          <div class="echo-drill-row">
+            <div class="echo-delay-wrap">
+              <span class="echo-delay-lbl">Hold</span>
+              <div id="song-echo-delay-control" class="segmented-control cols-3 compact-echo-seg" role="radiogroup" aria-label="Echo silent hold">
+                <button type="button" class="seg-btn" data-delay="0">0s</button>
+                <button type="button" class="seg-btn active" data-delay="3">3s</button>
+                <button type="button" class="seg-btn" data-delay="5">5s</button>
+              </div>
+            </div>
+            <button id="song-echo-btn" class="btn btn-echo" type="button" disabled title="Hear reference vocal, hold silently, then auto-record with instrumental only">
+              🗣️ Echo Drill
+            </button>
+          </div>
+          <div id="song-echo-hint" class="echo-drill-hint">Hear Ref → Silent Hold → Sing w/ Instrumental Only (best on 4–12s phrases)</div>
+          <div id="song-echo-banner" class="echo-status-banner hidden" aria-live="polite">
+            <div class="echo-status-top">
+              <span id="song-echo-status-text">🎧 Listen to reference…</span>
+              <span id="song-echo-countdown" class="echo-countdown-num">Listen</span>
+            </div>
+            <div class="echo-bar-track"><div id="song-echo-bar-fill" class="echo-bar-fill"></div></div>
+          </div>
         </div>
 
         <div id="live-rec-banner" class="live-status-bar hidden">
@@ -451,6 +476,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

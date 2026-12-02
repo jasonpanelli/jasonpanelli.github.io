@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#0b1120" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Sight-Singing Solfege</title>
-  <link rel="stylesheet" href="style.css?v=1" />
+  <title>Sight-Singing & Delayed Echo</title>
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-  <script src="../shared/pitch-engine.js?v=4"></script>
-  <script src="../shared/studio-state.js?v=5"></script>
+  <script src="../shared/pitch-engine.js?v=7"></script>
+  <script src="../shared/studio-state.js?v=6"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -52,6 +52,12 @@
         </button>
       </div>
     </header>
+
+    <!-- Mode Switcher: Sight-Sing vs Delayed Echo (Repeat After Me) -->
+    <nav class="mode-tabs" role="tablist" aria-label="Singing practice mode">
+      <button type="button" class="mode-tab active" data-mode="sight" role="tab" aria-selected="true">Sight-Sing</button>
+      <button type="button" class="mode-tab" data-mode="echo" role="tab" aria-selected="false">Delayed Echo</button>
+    </nav>
 
     <!-- Active Stage Progress Strip -->
     <button id="stage-banner-btn" class="stage-banner" type="button" title="Switch training stage">
@@ -96,6 +102,19 @@
         </button>
       </section>
 
+      <!-- Delayed Echo Hold Selector (shown in Delayed Echo mode) -->
+      <section id="echo-delay-strip" class="echo-delay-strip hidden" aria-label="Silent hold delay">
+        <div class="echo-delay-label">
+          <strong>Silent Hold</strong>
+          <span class="echo-delay-sub">Internalize before singing</span>
+        </div>
+        <div id="echo-delay-control" class="segmented-control cols-3 compact-seg" role="radiogroup" aria-label="Silent hold seconds">
+          <button type="button" class="seg-btn" data-delay="3">3s</button>
+          <button type="button" class="seg-btn active" data-delay="5">5s</button>
+          <button type="button" class="seg-btn" data-delay="8">8s</button>
+        </div>
+      </section>
+
       <!-- Target Solfege Prompt Cards -->
       <section class="prompt-section" aria-label="Solfege sequence to sing">
         <div class="section-meta">
@@ -103,6 +122,17 @@
           <span id="block-meta-text" class="block-meta">New key (1/5)</span>
         </div>
         <div id="prompt-grid" class="prompt-grid" data-count="2"></div>
+      </section>
+
+      <!-- Silent Hold Countdown Banner (Delayed Echo mode) -->
+      <section id="hold-banner" class="hold-banner hidden" aria-live="polite">
+        <div class="hold-top-row">
+          <span id="hold-status-text" class="hold-status-text">🧠 Hold in your inner ear…</span>
+          <span id="hold-countdown-num" class="hold-countdown-num">5s</span>
+        </div>
+        <div class="hold-bar-track">
+          <div id="hold-bar-fill" class="hold-bar-fill" style="width: 100%"></div>
+        </div>
       </section>
 
       <!-- Live Recording Banner -->
@@ -279,6 +309,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

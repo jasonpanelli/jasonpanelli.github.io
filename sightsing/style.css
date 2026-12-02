@@ -923,3 +923,119 @@ html, body {
   .pc-solfege { font-size: 1.28rem; }
   .prompt-grid[data-count="4"] .pc-solfege { font-size: 1.12rem; }
 }
+
+/* 2-Tab Mode Bar (Sight-Sing | Delayed Echo) */
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 10px 16px 0;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.mode-tab {
+  border: none;
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.mode-tab.active {
+  background: var(--surface-elevated);
+  color: var(--voice);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* Delayed Echo Hold Strip & Countdown */
+.echo-delay-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.echo-delay-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.82rem;
+}
+
+.echo-delay-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.compact-seg {
+  min-width: 138px;
+}
+
+.compact-seg .seg-btn {
+  padding: 6px 8px;
+}
+
+.prompt-card.is-hidden-echo .pc-solfege {
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+.hold-banner {
+  background: rgba(56, 189, 248, 0.11);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hold-banner.is-listening {
+  background: rgba(168, 85, 247, 0.12);
+  border-color: rgba(192, 132, 252, 0.44);
+}
+
+.hold-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hold-status-text {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.hold-countdown-num {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.hold-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.75);
+  overflow: hidden;
+}
+
+.hold-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transition: width 0.06s linear;
+}
