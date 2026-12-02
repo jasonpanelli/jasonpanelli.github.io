@@ -20,6 +20,7 @@
   let refAudioBuffer = null;
   let refFileUrl = null;
   let refPoints = null;      // Array of { t, midi, smoothMidi }
+  let refMidiNotes = [];     // Quantized MIDI-like note blocks: { startTime, endTime, midi, noteName }
   let refDuration = 0;
   let refName = "";
 
@@ -194,11 +195,12 @@
         }
         refAudioBuffer = null;
         refPoints = data.points;
+        rebuildRefMidiNotes();
         refDuration = data.duration || data.points[data.points.length - 1].t;
         refName = data.name || file.name;
         drop.classList.add("is-loaded");
         label.textContent = `✓ ${refName} (Pitch JSON)`;
-        meta.textContent = `${formatTime(refDuration)} · ${refPoints.filter((p) => p.midi !== null).length} voiced frames`;
+        meta.textContent = `${formatTime(refDuration)} · ${refMidiNotes.length} target MIDI notes`;
         document.getElementById("export-ref-btn").classList.remove("hidden");
       } else {
         progWrap.classList.remove("hidden");
@@ -220,12 +222,12 @@
             progPct.textContent = `${pct}%`;
           }
         });
+        rebuildRefMidiNotes();
 
         progWrap.classList.add("hidden");
         drop.classList.add("is-loaded");
         label.textContent = `✓ ${file.name}`;
-        const voicedCount = refPoints.filter((p) => (p.smoothMidi ?? p.midi) !== null).length;
-        meta.textContent = `${formatTime(refDuration)} · ${voicedCount} voiced frames (cached locally)`;
+        meta.textContent = `${formatTime(refDuration)} · ${refMidiNotes.length} target MIDI notes (cached locally)`;
         document.getElementById("export-ref-btn").classList.remove("hidden");
 
         if (window.PitchAudioCache) {
@@ -348,24 +350,61 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function rebuildRefMidiNotes() {
+    refMidiNotes = (refPoints && refPoints.length > 0 && PE.extractMidiNotesFromContour)
+      ? PE.extractMidiNotesFromContour(refPoints, { useSmoothed: settings.vibratoSmooth })
+      : [];
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
   // --- Scoring ---
   function runScoring({ recordStudio = true } = {}) {
     if (!refPoints || !userPoints) return;
+    if (refMidiNotes.length === 0) rebuildRefMidiNotes();
 
-    // Slice reference points to the active window if this was a live loop recording
-    let refSlice = refPoints;
+    // Slice quantized MIDI target notes to active window if this was a live loop recording
+    let noteSlice = refMidiNotes;
     if (userStartOffsetSec > 0 && userAudioBuffer) {
       const endT = userStartOffsetSec + userAudioBuffer.duration + 0.25;
-      refSlice = refPoints.filter((p) => p.t >= userStartOffsetSec - 0.15 && p.t <= endT);
+      noteSlice = refMidiNotes.filter((n) => n.endTime >= userStartOffsetSec - 0.15 && n.startTime <= endT);
     }
 
-    currentScore = PE.scoreAgainstReference(refSlice, userPoints, {
-      inTuneCents: settings.inTuneCents,
-      closeCents: settings.inTuneCents + 20,
-      timingWindowSec: settings.timingMs / 1000,
-      octaveFolded: settings.octaveFolded,
-      useSmoothed: settings.vibratoSmooth
-    });
+    if (noteSlice.length > 0 && PE.scoreAgainstMidiNotes) {
+      currentScore = PE.scoreAgainstMidiNotes(noteSlice, userPoints, {
+        inTuneCents: settings.inTuneCents,
+        closeCents: settings.inTuneCents + 20,
+        timingWindowSec: settings.timingMs / 1000,
+        octaveFolded: settings.octaveFolded,
+        useSmoothed: settings.vibratoSmooth
+      });
+    } else {
+      let refSlice = refPoints;
+      if (userStartOffsetSec > 0 && userAudioBuffer) {
+        const endT = userStartOffsetSec + userAudioBuffer.duration + 0.25;
+        refSlice = refPoints.filter((p) => p.t >= userStartOffsetSec - 0.15 && p.t <= endT);
+      }
+      currentScore = PE.scoreAgainstReference(refSlice, userPoints, {
+        inTuneCents: settings.inTuneCents,
+        closeCents: settings.inTuneCents + 20,
+        timingWindowSec: settings.timingMs / 1000,
+        octaveFolded: settings.octaveFolded,
+        useSmoothed: settings.vibratoSmooth
+      });
+    }
 
     if (!currentScore || currentScore.scoredFrames === 0) {
       showError("No overlapping sung notes found between your take and the reference vocal. Check that both tracks start at the same bar (or adjust your Live Mode Start/End section).");
@@ -394,7 +433,7 @@
     const s = currentScore;
 
     document.getElementById("score-meta-line").textContent =
-      `Tolerance ±${settings.inTuneCents}¢ · Timing ±${settings.timingMs}ms · ${settings.octaveFolded ? "Octave-folded" : "Exact octave"} · ${settings.vibratoSmooth ? "Vibrato smoothed" : "Raw"}`;
+      `MIDI target boxes · Tolerance ±${settings.inTuneCents}¢ · Timing ±${settings.timingMs}ms · ${settings.octaveFolded ? "Octave-folded" : "Exact octave"}`;
 
     // Show +X% NEW PB! badge when beating previous best
     const pbBadge = document.getElementById("pb-delta-badge");
@@ -492,6 +531,9 @@
 
     const { t0, t1 } = getActiveWindowBounds();
     const visible = currentScore.frameResults.filter((f) => f.t >= t0 && f.t <= t1);
+    const visibleNotes = Array.isArray(currentScore.scoredNotes)
+      ? currentScore.scoredNotes.filter((n) => n.endTime >= t0 && n.startTime <= t1)
+      : [];
 
     const titleEl = document.getElementById("overlay-title");
     const resetBtn = document.getElementById("reset-zoom-btn");
@@ -504,28 +546,46 @@
       resetBtn.classList.add("hidden");
     }
 
-    // Determine pitch bounds
+    // Auto-frame pitch bounds cleanly from target MIDI notes (eliminating stray sub-octave glitches!)
     const allMidis = [];
-    visible.forEach((f) => {
-      if (f.refMidi !== null) allMidis.push(f.refMidi);
-      if (f.userMidi !== null) allMidis.push(f.userMidi);
-    });
+    if (visibleNotes.length > 0) {
+      visibleNotes.forEach((n) => allMidis.push(n.midi));
+      visible.forEach((f) => {
+        if (f.userMidi !== null && f.refMidi !== null) {
+          let dm = f.userMidi;
+          if (settings.octaveFolded) dm += Math.round((f.refMidi - f.userMidi) / 12) * 12;
+          if (Math.abs(dm - f.refMidi) <= 6) allMidis.push(dm);
+        }
+      });
+    } else {
+      visible.forEach((f) => {
+        if (f.refMidi !== null) allMidis.push(f.refMidi);
+        if (f.userMidi !== null) allMidis.push(f.userMidi);
+      });
+    }
     if (allMidis.length === 0) return;
 
-    const minMidi = Math.floor(Math.min(...allMidis)) - 2;
-    const maxMidi = Math.ceil(Math.max(...allMidis)) + 2;
+    let minMidi = Math.floor(Math.min(...allMidis)) - 2;
+    let maxMidi = Math.ceil(Math.max(...allMidis)) + 2;
+    if (maxMidi - minMidi < 10) {
+      const mid = (minMidi + maxMidi) / 2;
+      minMidi = Math.floor(mid - 5);
+      maxMidi = Math.ceil(mid + 5);
+    }
     const spanT = Math.max(0.5, t1 - t0);
     const padL = 48, padR = 14, padT = 18, padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
 
-    const xOf = (t) => padL + ((t - t0) / spanT) * (W - padL - padR);
-    const yOf = (m) => padT + ((maxMidi - m) / Math.max(1, maxMidi - minMidi)) * (H - padT - padB);
+    const xOf = (t) => padL + ((t - t0) / spanT) * plotW;
+    const yOf = (m) => padT + ((maxMidi - m) / Math.max(1, maxMidi - minMidi)) * plotH;
 
     // Bridge band shading
     const bLow = Math.max(minMidi, settings.bridgeLow);
     const bHigh = Math.min(maxMidi, settings.bridgeHigh);
     if (bHigh > bLow) {
       ctx.fillStyle = "rgba(168, 85, 247, 0.14)";
-      ctx.fillRect(padL, yOf(bHigh), W - padL - padR, yOf(bLow) - yOf(bHigh));
+      ctx.fillRect(padL, yOf(bHigh), plotW, yOf(bLow) - yOf(bHigh));
       ctx.fillStyle = "rgba(216, 180, 254, 0.72)";
       ctx.font = "700 10px -apple-system, sans-serif";
       ctx.fillText("BRIDGE", W - padR - 46, yOf(bHigh) + 12);
@@ -536,7 +596,7 @@
     const stepMidi = maxMidi - minMidi > 16 ? 2 : 1;
     for (let m = Math.ceil(minMidi); m <= Math.floor(maxMidi); m += stepMidi) {
       const y = yOf(m);
-      ctx.strokeStyle = m % 12 === 0 ? "rgba(148, 163, 184, 0.25)" : "rgba(148, 163, 184, 0.1)";
+      ctx.strokeStyle = m % 12 === 0 ? "rgba(148, 163, 184, 0.25)" : "rgba(148, 163, 184, 0.09)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, y);
@@ -560,53 +620,107 @@
       ctx.fillText(formatTime(t), x - 10, H - 8);
     }
 
-    // 1) Reference Pitch Line (white/silver)
-    ctx.strokeStyle = "rgba(226, 232, 240, 0.78)";
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = "round";
-    let prevRef = null;
-    visible.forEach((f) => {
-      if (f.refMidi === null) { prevRef = null; return; }
-      const x = xOf(f.t);
-      const y = yOf(f.refMidi);
-      if (prevRef && f.t - prevRef.t < 0.09 && Math.abs(f.refMidi - prevRef.m) < 5) {
-        ctx.beginPath();
-        ctx.moveTo(prevRef.x, prevRef.y);
-        ctx.lineTo(x, y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
+
+    // 1) Clean MIDI-Quantized Target Note Boxes (height = ±inTuneCents tolerance!)
+    const semitonePx = plotH / Math.max(1, maxMidi - minMidi);
+    const boxH = Math.max(11, (settings.inTuneCents / 50) * semitonePx);
+
+    if (visibleNotes.length > 0) {
+      visibleNotes.forEach((n) => {
+        const bx0 = xOf(n.startTime);
+        const bx1 = xOf(n.endTime);
+        const bw = Math.max(4, bx1 - bx0);
+        const by = yOf(n.midi) - boxH / 2;
+
+        const fillCol = n.tier === "good"
+          ? "rgba(16, 185, 129, 0.16)"
+          : n.tier === "close"
+          ? "rgba(245, 158, 11, 0.16)"
+          : n.tier === "off"
+          ? "rgba(244, 63, 94, 0.14)"
+          : "rgba(148, 163, 184, 0.14)";
+        const strokeCol = n.tier === "good"
+          ? "rgba(52, 211, 153, 0.55)"
+          : n.tier === "close"
+          ? "rgba(251, 191, 36, 0.55)"
+          : n.tier === "off"
+          ? "rgba(251, 113, 133, 0.5)"
+          : "rgba(226, 232, 240, 0.45)";
+
+        drawRoundedRect(ctx, bx0, by, bw, boxH, 4);
+        ctx.fillStyle = fillCol;
+        ctx.fill();
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
-      }
-      prevRef = { x, y, t: f.t, m: f.refMidi };
-    });
 
-    // 2) User Pitch Line (color-coded green / amber / red)
+        // Crisp center pitch line inside box
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx0 + 2, yOf(n.midi));
+        ctx.lineTo(bx0 + bw - 2, yOf(n.midi));
+        ctx.stroke();
+
+        if (bw >= 24) {
+          ctx.fillStyle = "rgba(241, 245, 249, 0.78)";
+          ctx.font = "700 9px -apple-system, sans-serif";
+          ctx.fillText(n.noteName, bx0 + 4, yOf(n.midi) + 3);
+        }
+      });
+    }
+
+    // 2) Single Clean User Sung Pitch Line (visually gliding in/out of the MIDI boxes!)
+    const plotPts = Array.isArray(currentScore.userPlotPoints)
+      ? currentScore.userPlotPoints.filter((p) => p.t >= t0 && p.t <= t1)
+      : visible.map((f) => ({ t: f.t, midi: f.userMidi, refMidi: f.refMidi, tier: f.tier }));
+
     ctx.lineWidth = 2.8;
+    ctx.lineCap = "round";
     let prevUser = null;
-    visible.forEach((f) => {
-      if (f.userMidi === null) { prevUser = null; return; }
-      // If octave-folded, shift user line visually into reference octave for clear visual comparison
-      let displayMidi = f.userMidi;
-      if (settings.octaveFolded && f.refMidi !== null) {
-        const octShift = Math.round((f.refMidi - f.userMidi) / 12) * 12;
-        displayMidi += octShift;
+    plotPts.forEach((pt) => {
+      if (pt.midi === null) { prevUser = null; return; }
+      let displayMidi = pt.midi;
+      if (settings.octaveFolded) {
+        const refM = pt.refMidi !== undefined ? pt.refMidi : lookupRefMidiAt(pt.t);
+        if (refM !== null) {
+          displayMidi += Math.round((refM - pt.midi) / 12) * 12;
+        }
       }
-      const x = xOf(f.t);
+      if (displayMidi < minMidi - 2 || displayMidi > maxMidi + 2) {
+        prevUser = null;
+        return;
+      }
+      const x = xOf(pt.t);
       const y = yOf(displayMidi);
-      const col = f.tier === "good" ? "#10b981" : f.tier === "close" ? "#f59e0b" : "#f43f5e";
+      const col = pt.tier === "good"
+        ? "#10b981"
+        : pt.tier === "close"
+        ? "#f59e0b"
+        : pt.tier === "off"
+        ? "#f43f5e"
+        : "rgba(148, 163, 184, 0.38)"; // Smooth neutral transitions between note boxes
 
-      if (prevUser && f.t - prevUser.t < 0.09 && Math.abs(displayMidi - prevUser.m) < 5) {
+      if (prevUser && pt.t - prevUser.t < 0.09 && Math.abs(displayMidi - prevUser.m) < 6) {
         ctx.strokeStyle = col;
         ctx.beginPath();
         ctx.moveTo(prevUser.x, prevUser.y);
         ctx.lineTo(x, y);
         ctx.stroke();
-      } else {
+      } else if (pt.tier !== "gap") {
         ctx.fillStyle = col;
         ctx.beginPath();
         ctx.arc(x, y, 2, 0, Math.PI * 2);
         ctx.fill();
       }
-      prevUser = { x, y, t: f.t, m: displayMidi };
+      prevUser = { x, y, t: pt.t, m: displayMidi };
     });
+
+    ctx.restore();
   }
 
   function renderPhrasesList() {
@@ -822,6 +936,25 @@
   }
 
   function lookupRefMidiAt(tSong) {
+    // Prefer clean quantized MIDI target notes so live scoring matches the visual boxes!
+    if (refMidiNotes && refMidiNotes.length > 0) {
+      const tolT = 0.08;
+      let best = null;
+      let bestDist = Infinity;
+      for (let i = 0; i < refMidiNotes.length; i++) {
+        const n = refMidiNotes[i];
+        if (n.startTime > tSong + tolT) break;
+        if (n.endTime < tSong - tolT) continue;
+        const dist = tSong >= n.startTime && tSong <= n.endTime
+          ? 0
+          : Math.min(Math.abs(tSong - n.startTime), Math.abs(tSong - n.endTime));
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = n.midi;
+        }
+      }
+      return best;
+    }
     if (!refPoints || refPoints.length === 0) return null;
     const idx = findRefIndexAt(tSong);
     let best = null;
@@ -842,7 +975,15 @@
   function getSectionMidiBounds(startSec, endSec) {
     let minM = Infinity;
     let maxM = -Infinity;
-    if (refPoints && refPoints.length > 0) {
+    if (refMidiNotes && refMidiNotes.length > 0) {
+      for (let i = 0; i < refMidiNotes.length; i++) {
+        const n = refMidiNotes[i];
+        if (n.startTime > endSec + 1.5) break;
+        if (n.endTime < startSec - 1.5) continue;
+        if (n.midi < minM) minM = n.midi;
+        if (n.midi > maxM) maxM = n.midi;
+      }
+    } else if (refPoints && refPoints.length > 0) {
       const i0 = findRefIndexAt(Math.max(0, startSec - 1));
       for (let i = i0; i < refPoints.length; i++) {
         const p = refPoints[i];
@@ -969,45 +1110,50 @@
       ctx.setLineDash([]);
     }
 
-    // 4) Reference Vocal Contour (soft tolerance ribbon + crisp melody line)
-    const iStart = Math.max(0, findRefIndexAt(winStart - 0.1) - 1);
-    const tolSemi = settings.inTuneCents / 100;
-    const tolPx = Math.max(4, (tolSemi / (maxMidi - minMidi)) * plotH * 2);
-
-    const drawRefPath = (strokeStyle, lineWidth) => {
-      ctx.strokeStyle = strokeStyle;
-      ctx.lineWidth = lineWidth;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      let prev = null;
-      for (let i = iStart; i < refPoints.length; i++) {
-        const p = refPoints[i];
-        if (p.t > winEnd + 0.1) break;
-        const m = settings.vibratoSmooth ? (p.smoothMidi ?? p.midi) : p.midi;
-        if (m === null || m < minMidi - 1 || m > maxMidi + 1) {
-          prev = null;
-          continue;
-        }
-        const x = xOf(p.t);
-        const y = yOf(m);
-        if (prev && p.t - prev.t < 0.12 && Math.abs(m - prev.m) < 6) {
-          ctx.lineTo(x, y);
-        } else {
-          ctx.moveTo(x, y);
-        }
-        prev = { t: p.t, m };
-      }
-      ctx.stroke();
-    };
-
+    // 4) Quantized MIDI Target Note Boxes (clean piano-roll blocks scrolling across NOW!)
     ctx.save();
     ctx.beginPath();
     ctx.rect(padL, padT, plotW, plotH);
     ctx.clip();
 
-    drawRefPath("rgba(226, 232, 240, 0.16)", tolPx);
-    drawRefPath("rgba(248, 250, 252, 0.9)", 2.8);
+    const semitonePx = plotH / Math.max(1, maxMidi - minMidi);
+    const boxH = Math.max(12, (settings.inTuneCents / 50) * semitonePx);
+
+    if (refMidiNotes && refMidiNotes.length > 0) {
+      for (let i = 0; i < refMidiNotes.length; i++) {
+        const n = refMidiNotes[i];
+        if (n.startTime > winEnd + 0.1) break;
+        if (n.endTime < winStart - 0.1) continue;
+        if (n.midi < minMidi - 1 || n.midi > maxMidi + 1) continue;
+
+        const bx0 = xOf(n.startTime);
+        const bx1 = xOf(n.endTime);
+        const bw = Math.max(6, bx1 - bx0);
+        const by = yOf(n.midi) - boxH / 2;
+        const isActiveNow = curSongSec >= n.startTime && curSongSec <= n.endTime;
+
+        drawRoundedRect(ctx, bx0, by, bw, boxH, 4);
+        ctx.fillStyle = isActiveNow ? "rgba(56, 189, 248, 0.24)" : "rgba(226, 232, 240, 0.15)";
+        ctx.fill();
+        ctx.strokeStyle = isActiveNow ? "rgba(125, 211, 252, 0.95)" : "rgba(248, 250, 252, 0.72)";
+        ctx.lineWidth = isActiveNow ? 2 : 1.4;
+        ctx.stroke();
+
+        // Crisp pitch center guide inside each box
+        ctx.strokeStyle = isActiveNow ? "rgba(186, 230, 253, 0.55)" : "rgba(248, 250, 252, 0.24)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx0 + 3, yOf(n.midi));
+        ctx.lineTo(bx0 + bw - 3, yOf(n.midi));
+        ctx.stroke();
+
+        if (bw >= 24) {
+          ctx.fillStyle = isActiveNow ? "#f0f9ff" : "rgba(241, 245, 249, 0.85)";
+          ctx.font = "700 9.5px -apple-system, sans-serif";
+          ctx.fillText(n.noteName, bx0 + 4, yOf(n.midi) + 3.2);
+        }
+      }
+    }
 
     // 5) Live Sung Pitch Overlay (real-time color-coded trail + glowing bead at Now!)
     if (!settings.blindLive && livePitchTrail.length > 0) {
@@ -1143,6 +1289,7 @@
       const cachedRef = await window.PitchAudioCache.loadTrack("ref");
       if (cachedRef && cachedRef.points && cachedRef.points.length > 0) {
         refPoints = cachedRef.points;
+        rebuildRefMidiNotes();
         refDuration = cachedRef.duration || refPoints[refPoints.length - 1].t;
         refName = cachedRef.name || "Cached Reference";
         if (cachedRef.blob) {

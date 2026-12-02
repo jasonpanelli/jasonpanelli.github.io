@@ -422,6 +422,342 @@
   }
 
   // ------------------------------------------------------------
+  // Reference Vocal -> Clean MIDI-like Note Blocks (Piano-Roll Quantizer)
+  // Strips vibrato phase wobble, rapid scoops/falls, and stray sub-octave blips
+  // so singers compare cleanly against integer semitone target boxes.
+  // ------------------------------------------------------------
+  function extractMidiNotesFromContour(points, {
+    minNoteDurSec = 0.085,
+    maxMergeGapSec = 0.075,
+    maxBreakGapSec = 0.095,
+    hysteresisSemi = 0.62,
+    useSmoothed = true
+  } = {}) {
+    if (!points || points.length === 0) return [];
+
+    // 1) Collect voiced frames and strip isolated octave/sub-octave glitches
+    const raw = points.map((p) => ({
+      t: p.t,
+      m: useSmoothed ? (p.smoothMidi ?? p.midi) : p.midi
+    }));
+
+    // Compute rough track vocal range (10th..90th percentile) to catch extreme sub-octave artifacts
+    const allVoicedMidis = raw.filter((p) => p.m !== null).map((p) => p.m).sort((a, b) => a - b);
+    if (allVoicedMidis.length === 0) return [];
+    const p05 = allVoicedMidis[Math.floor(allVoicedMidis.length * 0.05)];
+    const p95 = allVoicedMidis[Math.min(allVoicedMidis.length - 1, Math.floor(allVoicedMidis.length * 0.95))];
+
+    // De-glitch: null out short (<80ms) frames jumping >7 semitones from local ±12-frame median
+    const cleaned = raw.map((p, idx) => {
+      if (p.m === null) return { t: p.t, m: null };
+      const local = [];
+      for (let k = Math.max(0, idx - 12); k <= Math.min(raw.length - 1, idx + 12); k++) {
+        if (raw[k].m !== null) local.push(raw[k].m);
+      }
+      if (local.length >= 5) {
+        const locMed = median(local);
+        if (Math.abs(p.m - locMed) > 7.5 && (p.m < p05 - 3 || p.m > p95 + 3)) {
+          return { t: p.t, m: null };
+        }
+      }
+      return p;
+    });
+
+    // 2) Hysteresis semitone segmentation
+    const rawSegs = [];
+    let cur = null; // { midi, frames: [{t, m}], lastT }
+
+    const flushCur = () => {
+      if (cur && cur.frames.length > 0) {
+        rawSegs.push(cur);
+      }
+      cur = null;
+    };
+
+    for (let i = 0; i < cleaned.length; i++) {
+      const p = cleaned[i];
+      if (p.m === null) {
+        if (cur && p.t - cur.lastT > maxBreakGapSec) {
+          flushCur();
+        }
+        continue;
+      }
+
+      if (!cur) {
+        cur = { midi: Math.round(p.m), frames: [p], lastT: p.t };
+        continue;
+      }
+
+      const gap = p.t - cur.lastT;
+      if (gap > maxBreakGapSec) {
+        flushCur();
+        cur = { midi: Math.round(p.m), frames: [p], lastT: p.t };
+      } else if (Math.abs(p.m - cur.midi) <= hysteresisSemi) {
+        cur.frames.push(p);
+        cur.lastT = p.t;
+      } else {
+        flushCur();
+        cur = { midi: Math.round(p.m), frames: [p], lastT: p.t };
+      }
+    }
+    flushCur();
+
+    // 3) Convert to note blocks, drop short scoops/transitions (< minNoteDurSec), snap to integer MIDI
+    const hopEst = points.length >= 2 ? Math.max(0.015, Math.min(0.04, points[1].t - points[0].t)) : 0.02;
+    const filtered = [];
+    for (const seg of rawSegs) {
+      const startTime = seg.frames[0].t;
+      const endTime = seg.frames[seg.frames.length - 1].t + hopEst;
+      const dur = endTime - startTime;
+      if (dur < minNoteDurSec || seg.frames.length < 3) continue;
+
+      // Trim 15% edges inside each block to get the cleanest core pitch
+      const trim = Math.floor(seg.frames.length * 0.15);
+      const core = seg.frames.slice(trim, Math.max(trim + 1, seg.frames.length - trim));
+      const medMidi = median(core.map((f) => f.m));
+      const snappedMidi = Math.round(medMidi);
+
+      filtered.push({
+        startTime: Number(startTime.toFixed(3)),
+        endTime: Number(endTime.toFixed(3)),
+        midi: snappedMidi,
+        rawMedianMidi: Number(medMidi.toFixed(3)),
+        noteName: midiToDisplayName(snappedMidi)
+      });
+    }
+
+    // 4) Merge consecutive identical MIDI notes separated by tiny consonant/breath dips
+    const merged = [];
+    for (const n of filtered) {
+      const prev = merged[merged.length - 1];
+      if (prev && prev.midi === n.midi && (n.startTime - prev.endTime) <= maxMergeGapSec) {
+        prev.endTime = n.endTime;
+      } else {
+        merged.push({ ...n });
+      }
+    }
+
+    return merged;
+  }
+
+  // ------------------------------------------------------------
+  // Score User Vocal Contour Against Clean MIDI Note Blocks
+  // ------------------------------------------------------------
+  function scoreAgainstMidiNotes(refNotes, userPoints, {
+    inTuneCents = 25,
+    closeCents = 45,
+    timingWindowSec = 0.12,
+    minVoicedRunFrames = 4,
+    octaveFolded = false,
+    useSmoothed = true,
+    pauseGapSec = 0.65,
+    stepSec = 0.02
+  } = {}) {
+    if (!refNotes || refNotes.length === 0) return null;
+
+    const getMidi = (pt) => (useSmoothed ? (pt.smoothMidi ?? pt.midi) : pt.midi);
+
+    // Filter out tiny <80ms consonant fragments from user track & trim 1 onset frame
+    const userValid = new Array(userPoints.length).fill(false);
+    let runStart = -1;
+    for (let i = 0; i <= userPoints.length; i++) {
+      const voiced = i < userPoints.length && getMidi(userPoints[i]) !== null;
+      if (voiced && runStart === -1) runStart = i;
+      else if (!voiced && runStart !== -1) {
+        if (i - runStart >= minVoicedRunFrames) {
+          for (let k = runStart; k < i; k++) userValid[k] = true;
+        }
+        runStart = -1;
+      }
+    }
+
+    const userClean = userPoints.map((pt, idx) => {
+      if (!userValid[idx]) return { ...pt, cleanMidi: null };
+      const isLeading = idx === 0 || !userValid[idx - 1];
+      return { ...pt, cleanMidi: isLeading ? null : getMidi(pt) };
+    });
+
+    // Helper: find best matching user frame around time t against target integer MIDI
+    const frameResults = [];
+    const scoredNotes = [];
+    let uPtr = 0;
+
+    for (let ni = 0; ni < refNotes.length; ni++) {
+      const note = refNotes[ni];
+      const noteCents = [];
+      let noteGood = 0;
+      let noteScored = 0;
+      let noteTotal = 0;
+
+      // Advance pointer conservatively
+      while (uPtr < userClean.length && userClean[uPtr].t < note.startTime - timingWindowSec - 0.1) {
+        uPtr++;
+      }
+
+      for (let t = note.startTime; t <= note.endTime - stepSec * 0.4; t += stepSec) {
+        noteTotal++;
+        let bestMidi = null;
+        let bestCents = null;
+        let bestAbs = Infinity;
+
+        for (let u = uPtr; u < userClean.length; u++) {
+          const up = userClean[u];
+          if (up.t < t - timingWindowSec) continue;
+          if (up.t > t + timingWindowSec) break;
+          if (up.cleanMidi === null) continue;
+          const c = centsBetween(up.cleanMidi, note.midi, octaveFolded);
+          const absC = Math.abs(c);
+          if (absC < bestAbs) {
+            bestAbs = absC;
+            bestCents = c;
+            bestMidi = up.cleanMidi;
+          }
+        }
+
+        if (bestMidi === null) {
+          frameResults.push({ t: Number(t.toFixed(3)), refMidi: note.midi, userMidi: null, cents: null, tier: "missed", noteIndex: ni });
+        } else {
+          const tier = bestAbs <= inTuneCents ? "good" : bestAbs <= closeCents ? "close" : "off";
+          if (tier === "good") noteGood++;
+          noteScored++;
+          noteCents.push(bestCents);
+          frameResults.push({
+            t: Number(t.toFixed(3)),
+            refMidi: note.midi,
+            userMidi: bestMidi,
+            cents: Math.round(bestCents),
+            tier,
+            noteIndex: ni
+          });
+        }
+      }
+
+      const noteMedCents = noteCents.length > 0 ? Math.round(median(noteCents)) : null;
+      const noteMedAbs = noteCents.length > 0 ? Math.round(median(noteCents.map(Math.abs))) : null;
+      const notePct = noteScored > 0 ? Math.round((noteGood / noteScored) * 100) : 0;
+      let noteTier = "missed";
+      if (noteScored > 0) {
+        if (notePct >= 75 || (noteMedAbs !== null && noteMedAbs <= inTuneCents)) noteTier = "good";
+        else if (notePct >= 45 || (noteMedAbs !== null && noteMedAbs <= closeCents)) noteTier = "close";
+        else noteTier = "off";
+      }
+
+      scoredNotes.push({
+        ...note,
+        index: ni,
+        scoredFrames: noteScored,
+        totalFrames: noteTotal,
+        inTunePct: notePct,
+        medianCents: noteMedCents,
+        medianAbsErr: noteMedAbs,
+        tier: noteTier
+      });
+    }
+
+    // Build clean user plot points colored against overlapping MIDI note blocks
+    const userPlotPoints = [];
+    let nIdx = 0;
+    for (let u = 0; u < userClean.length; u++) {
+      const up = userClean[u];
+      if (up.cleanMidi === null) {
+        userPlotPoints.push({ t: up.t, midi: null, tier: "silent" });
+        continue;
+      }
+      while (nIdx < refNotes.length && refNotes[nIdx].endTime < up.t - timingWindowSec) {
+        nIdx++;
+      }
+      let bestAbs = Infinity;
+      let bestTier = "gap";
+      for (let k = nIdx; k < refNotes.length; k++) {
+        const rn = refNotes[k];
+        if (rn.startTime > up.t + timingWindowSec) break;
+        const c = Math.abs(centsBetween(up.cleanMidi, rn.midi, octaveFolded));
+        if (c < bestAbs) {
+          bestAbs = c;
+          bestTier = c <= inTuneCents ? "good" : c <= closeCents ? "close" : "off";
+        }
+      }
+      userPlotPoints.push({ t: up.t, midi: up.cleanMidi, tier: bestTier });
+    }
+
+    const scored = frameResults.filter((f) => f.cents !== null);
+    const refVoicedCount = frameResults.length;
+    const goodCount = scored.filter((f) => f.tier === "good").length;
+    const closeCount = scored.filter((f) => f.tier === "close").length;
+    const offCount = scored.filter((f) => f.tier === "off").length;
+
+    const inTunePct = scored.length > 0 ? Math.round((goodCount / scored.length) * 100) : 0;
+    const closeOrBetterPct = scored.length > 0 ? Math.round(((goodCount + closeCount) / scored.length) * 100) : 0;
+    const coveragePct = refVoicedCount > 0 ? Math.round((scored.length / refVoicedCount) * 100) : 0;
+    const medianAbsErr = scored.length > 0 ? Math.round(median(scored.map((f) => Math.abs(f.cents)))) : null;
+    const medianBias = scored.length > 0 ? Math.round(median(scored.map((f) => f.cents))) : null;
+
+    // Group scored MIDI notes into phrases separated by > pauseGapSec
+    const phrases = [];
+    let pNotes = [];
+    const finalizePhrase = () => {
+      if (pNotes.length === 0) return;
+      const startTime = pNotes[0].startTime;
+      const endTime = pNotes[pNotes.length - 1].endTime;
+      const pFrames = frameResults.filter((f) => f.t >= startTime - 0.001 && f.t <= endTime + 0.001);
+      const pScored = pFrames.filter((f) => f.cents !== null);
+      const pGood = pScored.filter((f) => f.tier === "good").length;
+      const pPct = pScored.length > 0 ? Math.round((pGood / pScored.length) * 100) : 0;
+      const pMedAbs = pScored.length > 0 ? Math.round(median(pScored.map((f) => Math.abs(f.cents)))) : null;
+      const pBias = pScored.length > 0 ? Math.round(median(pScored.map((f) => f.cents))) : null;
+      const minMidi = Math.min(...pNotes.map((n) => n.midi));
+      const maxMidi = Math.max(...pNotes.map((n) => n.midi));
+
+      let worst = null;
+      for (const f of pScored) {
+        if (!worst || Math.abs(f.cents) > Math.abs(worst.cents)) worst = f;
+      }
+
+      phrases.push({
+        index: phrases.length + 1,
+        startTime,
+        endTime,
+        inTunePct: pPct,
+        scoredFrames: pScored.length,
+        refFrames: pFrames.length,
+        medianAbsErr: pMedAbs,
+        medianBias: pBias,
+        minMidi,
+        maxMidi,
+        worstPoint: worst,
+        noteCount: pNotes.length
+      });
+      pNotes = [];
+    };
+
+    for (const sn of scoredNotes) {
+      if (pNotes.length > 0 && sn.startTime - pNotes[pNotes.length - 1].endTime > pauseGapSec) {
+        finalizePhrase();
+      }
+      pNotes.push(sn);
+    }
+    finalizePhrase();
+
+    return {
+      mode: "midi-notes",
+      inTunePct,
+      closeOrBetterPct,
+      coveragePct,
+      goodCount,
+      closeCount,
+      offCount,
+      scoredFrames: scored.length,
+      refVoicedFrames: refVoicedCount,
+      medianAbsErr,
+      medianBias,
+      frameResults,
+      scoredNotes,
+      userPlotPoints,
+      phrases
+    };
+  }
+
+  // ------------------------------------------------------------
   // Vocal Scale Segmentation (aligns free-tempo sung notes to target MIDIs)
   // Uses monotonic dynamic programming so you don't need a rigid metronome!
   // ------------------------------------------------------------
@@ -784,7 +1120,9 @@
     audioBufferToMono,
     smoothContour,
     extractPitchContour,
+    extractMidiNotesFromContour,
     scoreAgainstReference,
+    scoreAgainstMidiNotes,
     scoreFreeScale,
     scoreTimedRun,
     encodeWavBlob,
