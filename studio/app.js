@@ -73,9 +73,9 @@
     if (snap.rings.voice.pct < 100) {
       const rem = snap.rings.voice.target - snap.rings.voice.current;
       return {
-        href: "../vocaltrainer/",
-        title: `Close your Voice Ring (${rem} drill${rem === 1 ? "" : "s"} left)`,
-        sub: `${snap.vocal.passedKeys}/${snap.vocal.totalKeys} keys passed · push a key to Gold!`
+        href: "../sightsing/",
+        title: `Close your Singing Ring (${rem} unit${rem === 1 ? "" : "s"} left)`,
+        sub: `Sing 5 sight-singing sequences or a Vocal Lab scale drill (${snap.vocal.passedKeys}/${snap.vocal.totalKeys} keys passed)`
       };
     }
     if (snap.rings.song.pct < 100) {
@@ -162,6 +162,14 @@
       `${snap.ear.stagesMastered}/13 Mastered${earSkippedStr}${snap.ear.goldCrowns > 0 ? ` · 👑${snap.ear.goldCrowns}` : ""}`;
     document.getElementById("lc-ear-sub").textContent =
       `Best combo: ${snap.ear.bestCombo}× · Nemesis cleared: ${snap.ear.nemesisCleared}`;
+
+    if (snap.sightSing) {
+      const ssSkippedStr = snap.sightSing.stagesSkipped > 0 ? ` · ${snap.sightSing.stagesSkipped}⏭` : "";
+      document.getElementById("lc-sightsing-pill").textContent =
+        `${snap.sightSing.stagesMastered}/13 Mastered${ssSkippedStr}${snap.sightSing.goldCrowns > 0 ? ` · 👑${snap.sightSing.goldCrowns}` : ""}`;
+      document.getElementById("lc-sightsing-sub").textContent =
+        `Today: ${snap.sightSing.todayCount} seq · Best combo: ${snap.sightSing.bestCombo}× · Fills Singing Ring`;
+    }
 
     document.getElementById("lc-voice-pill").textContent =
       `${snap.vocal.passedKeys}/${snap.vocal.totalKeys} Keys`;

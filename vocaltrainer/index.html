@@ -7,10 +7,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Vocal Training Lab</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-  <script src="../shared/pitch-engine.js"></script>
-  <script src="../shared/studio-state.js"></script>
+  <script src="../shared/pitch-engine.js?v=4"></script>
+  <script src="../shared/studio-state.js?v=5"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -256,15 +256,14 @@
         <div id="run-results" class="card results-card hidden">
           <div class="results-header">
             <div>
-              <div id="run-score-title" class="results-title">8/9 On Pitch (89%)</div>
-              <div id="run-score-sub" class="results-sub">Median error: 14¢ · Bridge E4–G4 shaded</div>
+              <div id="run-score-title" class="results-title">Run Visual Mirror</div>
+              <div id="run-score-sub" class="results-sub">Inspect your pitch trace &amp; 0.5× slow-mo · Bridge E4–G4 shaded</div>
             </div>
-            <span id="run-pass-badge" class="badge badge-ready hidden">✓ Clean Run</span>
+            <button id="run-mark-clean-btn" class="btn btn-secondary btn-sm" type="button" title="Self-check this key as clean on your range map">✓ Mark Clean</button>
           </div>
           <div class="canvas-wrap">
             <canvas id="run-canvas" width="680" height="240"></canvas>
           </div>
-          <div id="run-note-chips" class="note-chips-grid"></div>
           <div class="replay-bar">
             <button id="run-replay-btn" class="btn btn-secondary btn-sm" type="button">▶ 1.0× Take</button>
             <button id="run-slowmo-btn" class="btn btn-primary btn-sm" type="button">▶ 0.5× Slow-Mo</button>
@@ -350,6 +349,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

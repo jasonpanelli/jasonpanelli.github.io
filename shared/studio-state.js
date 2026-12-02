@@ -12,6 +12,8 @@
   const SYNC_CONFIG_KEY = "musicStudioSyncConfig_v1";
   const SOLFEGE_PROGRESS_KEY = "solfegeTrainerProgress_v1";
   const SOLFEGE_SETTINGS_KEY = "solfegeTrainerSettings_v2";
+  const SIGHTSING_PROGRESS_KEY = "sightSingProgress_v1";
+  const SIGHTSING_SETTINGS_KEY = "sightSingSettings_v1";
   const VOCAL_GOALS_KEY = "vocalTrainerGoals_v1";
   const SCORER_HISTORY_KEY = "pitchScorerHistory_v1";
 
@@ -105,6 +107,11 @@
         goldCrowns: {},     // stageId -> true
         skippedStages: {}   // stageId -> true
       },
+      sightSing: {
+        bestCombo: 0,
+        goldCrowns: {},     // stageId -> true
+        skippedStages: {}   // stageId -> true
+      },
       vocal: {
         keyTiers: {},       // goalId -> { midi: { tier, bestPct, bestErr } }
         vowelLocks: {},     // midi -> true
@@ -137,6 +144,11 @@
           nemesisCleared: Number(parsed.ear?.nemesisCleared) || 0,
           goldCrowns: parsed.ear?.goldCrowns && typeof parsed.ear.goldCrowns === "object" ? parsed.ear.goldCrowns : {},
           skippedStages: parsed.ear?.skippedStages && typeof parsed.ear.skippedStages === "object" ? parsed.ear.skippedStages : {}
+        },
+        sightSing: {
+          bestCombo: Number(parsed.sightSing?.bestCombo) || 0,
+          goldCrowns: parsed.sightSing?.goldCrowns && typeof parsed.sightSing.goldCrowns === "object" ? parsed.sightSing.goldCrowns : {},
+          skippedStages: parsed.sightSing?.skippedStages && typeof parsed.sightSing.skippedStages === "object" ? parsed.sightSing.skippedStages : {}
         },
         vocal: {
           keyTiers: parsed.vocal?.keyTiers && typeof parsed.vocal.keyTiers === "object" ? parsed.vocal.keyTiers : {},
@@ -176,10 +188,11 @@
   function ensureToday(st) {
     const key = getDateKey();
     if (!st.daily[key]) {
-      st.daily[key] = { ear: 0, earRight: 0, voice: 0, voiceErrSum: 0, voiceErrN: 0, song: 0, songBestPct: null };
+      st.daily[key] = { ear: 0, earRight: 0, voice: 0, sightSing: 0, voiceErrSum: 0, voiceErrN: 0, song: 0, songBestPct: null };
     }
     const d = st.daily[key];
     if (typeof d.earRight !== "number") d.earRight = 0;
+    if (typeof d.sightSing !== "number") d.sightSing = 0;
     if (typeof d.voiceErrSum !== "number") d.voiceErrSum = 0;
     if (typeof d.voiceErrN !== "number") d.voiceErrN = 0;
     return d;
@@ -245,6 +258,61 @@
   function isStageSkipped(stageId) {
     const st = loadState();
     return Boolean(st.ear.skippedStages[stageId]);
+  }
+
+  function recordSightSingTrial({ isPerfect = false, pct = 0, medianErr = null, combo = 0, stageId = null, stageLabel = "", goldCrown = false } = {}) {
+    const st = loadState();
+    const today = ensureToday(st);
+    today.sightSing += 1;
+
+    // Every 5 sight-singing sequences credits +1 toward the daily Singing Ring (alongside Scale Drills)
+    const earnedRingCredit = today.sightSing % 5 === 0;
+    if (earnedRingCredit) {
+      today.voice += 1;
+    }
+
+    if (medianErr !== null && Number.isFinite(medianErr)) {
+      today.voiceErrSum += medianErr;
+      today.voiceErrN += 1;
+    }
+    if (combo > st.sightSing.bestCombo) st.sightSing.bestCombo = combo;
+    if (stageId && goldCrown) st.sightSing.goldCrowns[stageId] = true;
+
+    let logEntry = null;
+    if (earnedRingCredit) {
+      logEntry = appendLog(st, {
+        pillar: "voice",
+        title: `Sight-Singing Set${stageLabel ? ` · ${stageLabel}` : ""}`,
+        metric: `${pct}%${medianErr !== null ? ` (${medianErr}¢)` : ""}`,
+        detail: `${today.sightSing} sequences sung today (+1 Singing Ring)`
+      });
+    } else if (goldCrown && stageId) {
+      logEntry = appendLog(st, {
+        pillar: "voice",
+        title: `Sight-Singing Gold Crown · ${stageLabel || stageId}`,
+        metric: "👑 ≥92%",
+        detail: "200-trial Sight-Singing Mastery"
+      });
+    }
+
+    saveState(st, { triggerAutoSync: Boolean(logEntry) || today.sightSing % 5 === 0, logEntry });
+    return { earnedRingCredit, todayCount: today.sightSing };
+  }
+
+  function toggleSightSingStageSkipped(stageId) {
+    const st = loadState();
+    if (st.sightSing.skippedStages[stageId]) {
+      delete st.sightSing.skippedStages[stageId];
+    } else {
+      st.sightSing.skippedStages[stageId] = true;
+    }
+    saveState(st, { triggerAutoSync: true });
+    return Boolean(st.sightSing.skippedStages[stageId]);
+  }
+
+  function isSightSingStageSkipped(stageId) {
+    const st = loadState();
+    return Boolean(st.sightSing.skippedStages[stageId]);
   }
 
   function recordSurvivalScore(stageId, score) {
@@ -550,6 +618,8 @@
       studioState: loadState(),
       solfegeProgress: safeRead(SOLFEGE_PROGRESS_KEY, {}),
       solfegeSettings: safeRead(SOLFEGE_SETTINGS_KEY, null),
+      sightSingProgress: safeRead(SIGHTSING_PROGRESS_KEY, {}),
+      sightSingSettings: safeRead(SIGHTSING_SETTINGS_KEY, null),
       vocalGoals: safeRead(VOCAL_GOALS_KEY, {}),
       pitchScorerHistory: safeRead(SCORER_HISTORY_KEY, [])
     };
@@ -567,6 +637,12 @@
     }
     if (bundle.solfegeSettings && typeof bundle.solfegeSettings === "object") {
       localStorage.setItem(SOLFEGE_SETTINGS_KEY, JSON.stringify(bundle.solfegeSettings));
+    }
+    if (bundle.sightSingProgress && typeof bundle.sightSingProgress === "object") {
+      localStorage.setItem(SIGHTSING_PROGRESS_KEY, JSON.stringify(bundle.sightSingProgress));
+    }
+    if (bundle.sightSingSettings && typeof bundle.sightSingSettings === "object") {
+      localStorage.setItem(SIGHTSING_SETTINGS_KEY, JSON.stringify(bundle.sightSingSettings));
     }
     if (bundle.vocalGoals && typeof bundle.vocalGoals === "object") {
       localStorage.setItem(VOCAL_GOALS_KEY, JSON.stringify(bundle.vocalGoals));
@@ -640,7 +716,7 @@
     const todayDate = new Date();
     const isDayActive = (dateKey) => {
       const d = st.daily[dateKey];
-      return Boolean(d && (d.ear > 0 || d.voice > 0 || d.song > 0));
+      return Boolean(d && (d.ear > 0 || d.voice > 0 || d.sightSing > 0 || d.song > 0));
     };
 
     const jsDay = todayDate.getDay();
@@ -749,6 +825,30 @@
     }
     const vowelLocksCount = Object.keys(st.vocal.vowelLocks).length;
 
+    // 2b) Sight-Singing Solfege progress (shares Singing Ring with Vocal Lab!)
+    let sightSingRaw = {};
+    try { sightSingRaw = JSON.parse(localStorage.getItem(SIGHTSING_PROGRESS_KEY) || "{}"); } catch {}
+    let ssMastered = 0;
+    let ssSkipped = 0;
+    let ssHighest = 0;
+    let ssGoldCrowns = 0;
+    for (let i = 1; i <= 13; i++) {
+      const id = `stage-${i}`;
+      const rec = sightSingRaw[id];
+      const skipped = Boolean(st.sightSing.skippedStages[id]);
+      const n = Array.isArray(rec?.trials) ? rec.trials.length : 0;
+      const right = Array.isArray(rec?.trials) ? rec.trials.filter(Boolean).length : 0;
+      const pct = n > 0 ? Math.round((right / n) * 100) : 0;
+      const mastered = Boolean(rec?.mastered);
+      if (mastered) {
+        ssMastered++;
+        ssHighest = Math.max(ssHighest, i);
+      } else if (skipped) {
+        ssSkipped++;
+      }
+      if (st.sightSing.goldCrowns[id] || (n >= 200 && pct >= 92)) ssGoldCrowns++;
+    }
+
     // 3) Song progress
     let songHistory = [];
     try { songHistory = JSON.parse(localStorage.getItem(SCORER_HISTORY_KEY) || "[]"); } catch {}
@@ -772,7 +872,10 @@
 
     // 5) Stage Visual Levels (Ear uses highest mastered stage so skipping early stages still rewards mastering harder ones!)
     const earStageLevel = highestClearedStage >= 11 ? 4 : highestClearedStage >= 7 ? 3 : highestClearedStage >= 3 ? 2 : (highestClearedStage >= 1 || today.ear > 0) ? 1 : 0;
-    const voiceStageLevel = vocalPassed >= 35 ? 4 : vocalPassed >= 16 ? 3 : vocalPassed >= 6 ? 2 : (vocalPassed >= 1 || today.voice > 0) ? 1 : 0;
+    const voiceStageLevel = (vocalPassed >= 35 || ssHighest >= 11) ? 4
+      : (vocalPassed >= 16 || ssHighest >= 7) ? 3
+      : (vocalPassed >= 6 || ssHighest >= 3) ? 2
+      : (vocalPassed >= 1 || ssHighest >= 1 || today.voice > 0 || today.sightSing > 0) ? 1 : 0;
     const songProgressFrac = totalPhrases > 0
       ? Math.max(greenPhrases / totalPhrases, campaignDone / 8)
       : campaignDone / 8;
@@ -866,6 +969,14 @@
         vowelLocksCount,
         stageLevel: voiceStageLevel
       },
+      sightSing: {
+        stagesMastered: ssMastered,
+        stagesSkipped: ssSkipped,
+        highestClearedStage: ssHighest,
+        goldCrowns: ssGoldCrowns,
+        bestCombo: st.sightSing.bestCombo,
+        todayCount: today.sightSing || 0
+      },
       song: {
         activeSongName: st.song.activeSongName || "Risk It All",
         totalPhrases,
@@ -898,6 +1009,9 @@
     recordEarTrial,
     toggleStageSkipped,
     isStageSkipped,
+    recordSightSingTrial,
+    toggleSightSingStageSkipped,
+    isSightSingStageSkipped,
     recordSurvivalScore,
     recordNemesisCleared,
     computeVocalTier,

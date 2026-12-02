@@ -452,6 +452,7 @@ button { cursor: pointer; touch-action: manipulation; user-select: none; }
 }
 
 .lc-ear { background: rgba(56, 189, 248, 0.15); }
+.lc-sightsing { background: rgba(20, 184, 166, 0.16); }
 .lc-voice { background: rgba(16, 185, 129, 0.15); }
 .lc-song { background: rgba(192, 132, 252, 0.15); }
 

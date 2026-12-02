@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-title" content="Studio Hub" />
   <link rel="manifest" href="manifest.json" />
   <title>Music Studio Hub</title>
-  <link rel="stylesheet" href="style.css?v=3" />
-  <script src="../shared/studio-state.js?v=2"></script>
+  <link rel="stylesheet" href="style.css?v=5" />
+  <script src="../shared/studio-state.js?v=5"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -220,13 +220,13 @@
               <div class="ring-label">🎧 Ear</div>
             </a>
 
-            <a href="../vocaltrainer/" class="ring-tile">
+            <a href="../vocaltrainer/" class="ring-tile" title="Filled by Vocal Scale Drills or Sight-Singing (5 seq = +1)">
               <svg class="ring-svg" viewBox="0 0 64 64" width="64" height="64">
                 <circle class="ring-bg" cx="32" cy="32" r="26" />
                 <circle id="ring-voice-arc" class="ring-arc arc-voice" cx="32" cy="32" r="26" />
               </svg>
               <div class="ring-center-val" id="ring-voice-val">0/3</div>
-              <div class="ring-label">🎤 Voice</div>
+              <div class="ring-label">🎤 Singing</div>
             </a>
 
             <a href="../pitchscorer/" class="ring-tile">
@@ -252,7 +252,7 @@
           <span class="mission-arrow" aria-hidden="true">→</span>
         </a>
 
-        <!-- 3 TRAINER LAUNCH CARDS -->
+        <!-- 4 TRAINER LAUNCH CARDS -->
         <section class="launchers-stack" aria-label="Training apps">
           <a href="../solfege/" class="launcher-card">
             <div class="lc-icon lc-ear">🎧</div>
@@ -262,6 +262,18 @@
                 <span id="lc-ear-pill" class="lc-pill">0/13 Stages</span>
               </div>
               <div id="lc-ear-sub" class="lc-sub">Best combo: 0× · Nemesis cleared: 0</div>
+            </div>
+            <span class="lc-chev" aria-hidden="true">›</span>
+          </a>
+
+          <a href="../sightsing/" class="launcher-card">
+            <div class="lc-icon lc-sightsing">🎼</div>
+            <div class="lc-body">
+              <div class="lc-title-row">
+                <strong>Sight-Singing Solfege</strong>
+                <span id="lc-sightsing-pill" class="lc-pill">0/13 Stages</span>
+              </div>
+              <div id="lc-sightsing-sub" class="lc-sub">13-stage blind sight-singing · fills Singing Ring</div>
             </div>
             <span class="lc-chev" aria-hidden="true">›</span>
           </a>
@@ -429,6 +441,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

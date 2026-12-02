@@ -892,68 +892,34 @@
     const targetMidis = getRunTargetMidis();
     const noteDurSec = 60 / runBpm / 2;
     const points = await PE.extractPitchContour(rec.audioBuffer, { hopMs: 15, smoothRadius: 1 });
-    const score = PE.scoreTimedRun(points, targetMidis, {
-      startOffsetSec: 0,
-      noteDurSec,
-      inTuneCents: settings.toleranceCents + 3,
-      closeCents: settings.toleranceCents + 25
-    });
-
     const preset = RUN_PRESETS[runPresetKey];
     const root = SCALE_ROOTS[runRootIdx];
-    const passed = score.ok && score.overallPct >= 85 && runBpm >= preset.bpm;
-    if (passed) {
-      markGoalKeyPassed(preset.goalId, root);
-    }
 
-    const ghostKey = `${runPresetKey}-${root}`;
-    const prevGhost = window.StudioState ? window.StudioState.getGhostRun(ghostKey) : null;
-    if (score.ok && window.StudioState) {
-      window.StudioState.recordVoiceDrill({
-        goalId: preset.goalId,
-        midi: root,
-        noteLabel: PE.midiToDisplayName(root),
-        drillName: `${preset.title} (${runBpm} BPM)`,
-        pct: score.overallPct,
-        medianErr: score.medianAbsErr
-      });
-      window.StudioState.saveGhostRun(ghostKey, {
-        pct: score.overallPct,
-        medianErr: score.medianAbsErr,
-        points
-      });
-    }
-    renderRunControls();
-
-    lastRunTake = { rec, points, targetMidis, noteDurSec, score, passed, prevGhost };
+    lastRunTake = { rec, points, targetMidis, noteDurSec, preset, root, bpm: runBpm, markedClean: false };
     renderRunResults();
   }
 
   function renderRunResults() {
     if (!lastRunTake) return;
-    const { points, targetMidis, noteDurSec, score, passed } = lastRunTake;
+    const { points, targetMidis, noteDurSec, preset, root, bpm, markedClean } = lastRunTake;
     document.getElementById("run-results").classList.remove("hidden");
 
-    const good = score.notes.filter((n) => n.tier === "good").length;
-    document.getElementById("run-score-title").textContent = `${good}/${targetMidis.length} On Pitch (${score.overallPct}%)`;
+    document.getElementById("run-score-title").textContent =
+      `${PE.midiToDisplayName(root)} · ${preset.title} (${bpm} BPM)`;
     document.getElementById("run-score-sub").textContent =
-      `Median error: ${score.medianAbsErr ?? "—"}¢ · Bridge ${PE.midiToDisplayName(settings.bridgeLow)}–${PE.midiToDisplayName(settings.bridgeHigh)} shaded`;
-    document.getElementById("run-pass-badge").classList.toggle("hidden", !passed);
+      `Visual mirror (unscored) · Check steps in 0.5× slow-mo · Bridge ${PE.midiToDisplayName(settings.bridgeLow)}–${PE.midiToDisplayName(settings.bridgeHigh)} shaded`;
 
-    const chips = document.getElementById("run-note-chips");
-    chips.innerHTML = "";
-    score.notes.forEach((n) => {
-      const chip = document.createElement("div");
-      chip.className = `note-chip tier-${n.tier}`;
-      const cStr = n.cents === null ? "—" : `${n.cents >= 0 ? "+" : ""}${n.cents}¢`;
-      chip.innerHTML = `<span class="nc-name">${PE.midiToDisplayName(n.targetMidi)}</span><span class="nc-cents">${cStr}</span>`;
-      chips.appendChild(chip);
-    });
+    const markBtn = document.getElementById("run-mark-clean-btn");
+    if (markBtn) {
+      markBtn.textContent = markedClean ? "✓ Marked Clean" : "✓ Mark Clean";
+      markBtn.classList.toggle("btn-primary", markedClean);
+      markBtn.classList.toggle("btn-secondary", !markedClean);
+    }
 
-    drawRunCanvas(document.getElementById("run-canvas"), points, targetMidis, noteDurSec, score.notes, lastRunTake.prevGhost);
+    drawRunCanvas(document.getElementById("run-canvas"), points, targetMidis, noteDurSec);
   }
 
-  function drawRunCanvas(canvas, points, targetMidis, noteDurSec, scoredNotes, prevGhost = null) {
+  function drawRunCanvas(canvas, points, targetMidis, noteDurSec) {
     const ctx = canvas.getContext("2d");
     const W = canvas.width;
     const H = canvas.height;
@@ -961,7 +927,7 @@
 
     const minMidi = Math.min(...targetMidis) - 2;
     const maxMidi = Math.max(...targetMidis) + 2;
-    const totalT = targetMidis.length * noteDurSec + 0.15;
+    const totalT = Math.max(targetMidis.length * noteDurSec + 0.25, points.length > 0 ? points[points.length - 1].t + 0.1 : 2);
     const padL = 46, padR = 14, padT = 16, padB = 22;
 
     const xOf = (t) => padL + Math.min(1, t / totalT) * (W - padL - padR);
@@ -969,25 +935,21 @@
 
     drawBridgeBand(ctx, W, padL, padR, yOf, minMidi, maxMidi);
 
-    // Eighth-note vertical grid + target piano-roll boxes
+    // Subtle neutral target guide bars (unscored visual mirror — no rigid-grid red/green penalty)
     ctx.font = "600 10px -apple-system, sans-serif";
-    scoredNotes.forEach((n, idx) => {
+    targetMidis.forEach((midi, idx) => {
       const x0 = xOf(idx * noteDurSec);
       const x1 = xOf((idx + 1) * noteDurSec);
-      ctx.strokeStyle = idx % 2 === 0 ? "rgba(148, 163, 184, 0.24)" : "rgba(148, 163, 184, 0.1)";
+      ctx.strokeStyle = idx % 2 === 0 ? "rgba(148, 163, 184, 0.22)" : "rgba(148, 163, 184, 0.09)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x0, padT);
       ctx.lineTo(x0, H - padB);
       ctx.stroke();
 
-      const y = yOf(n.targetMidi);
-      ctx.fillStyle = n.tier === "good"
-        ? "rgba(16, 185, 129, 0.25)"
-        : n.tier === "close"
-        ? "rgba(245, 158, 11, 0.25)"
-        : "rgba(244, 63, 94, 0.22)";
-      ctx.strokeStyle = "rgba(226, 232, 240, 0.4)";
+      const y = yOf(midi);
+      ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.36)";
       ctx.fillRect(x0 + 1, y - 7, Math.max(3, x1 - x0 - 2), 14);
       ctx.strokeRect(x0 + 1, y - 7, Math.max(3, x1 - x0 - 2), 14);
     });
@@ -999,28 +961,6 @@
       ctx.fillStyle = "#94a3b8";
       ctx.fillText(PE.midiToDisplayName(m), 6, yOf(m) + 4);
     });
-
-    // Optional dashed gold Ghost PB curve from previous best run
-    if (prevGhost && Array.isArray(prevGhost.points) && prevGhost.points.length > 1) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(251, 191, 36, 0.52)";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
-      let pg = null;
-      prevGhost.points.forEach(([gt, gm]) => {
-        if (gm < minMidi - 1 || gm > maxMidi + 1) { pg = null; return; }
-        const gx = xOf(gt);
-        const gy = yOf(gm);
-        if (pg && gt - pg.t < 0.14 && Math.abs(gm - pg.m) < 5) {
-          ctx.beginPath();
-          ctx.moveTo(pg.x, pg.y);
-          ctx.lineTo(gx, gy);
-          ctx.stroke();
-        }
-        pg = { x: gx, y: gy, t: gt, m: gm };
-      });
-      ctx.restore();
-    }
 
     drawPitchCurve(ctx, points, xOf, yOf, minMidi, maxMidi, "#38bdf8");
   }
@@ -1247,6 +1187,23 @@
       if (lastRunTake) playWavBlob(lastRunTake.rec.wavBlob, 0.5);
     });
     document.getElementById("run-replay-guide-btn").addEventListener("click", playRunDemo);
+    document.getElementById("run-mark-clean-btn").addEventListener("click", () => {
+      if (!lastRunTake || lastRunTake.markedClean) return;
+      lastRunTake.markedClean = true;
+      markGoalKeyPassed(lastRunTake.preset.goalId, lastRunTake.root);
+      if (window.StudioState) {
+        window.StudioState.recordVoiceDrill({
+          goalId: lastRunTake.preset.goalId,
+          midi: lastRunTake.root,
+          noteLabel: PE.midiToDisplayName(lastRunTake.root),
+          drillName: `${lastRunTake.preset.title} (${lastRunTake.bpm} BPM · Self-Checked)`,
+          pct: 90,
+          medianErr: null
+        });
+      }
+      renderRunControls();
+      renderRunResults();
+    });
 
     // Modals
     document.getElementById("open-goals-btn").addEventListener("click", () => {
