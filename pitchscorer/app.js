@@ -47,6 +47,12 @@
   let liveSpeed = 1.0;
   let selectedSpeed = 1.0;
   let activeSectionId = null;
+  let livePitchTrail = [];      // [{ t, midi, tier }] live sung overlay during recording
+  let liveRecentMidis = [];     // 3-frame median smoother for crisp live trail
+  let liveWallStartMs = 0;
+  let livePlayStartSec = 0;
+  let livePlaySpeed = 1.0;
+  let liveCurrentSongSec = 0;
 
   // --- Storage ---
   function loadSettings() {
@@ -59,7 +65,7 @@
         bridgeHigh: Number.isInteger(p.bridgeHigh) ? p.bridgeHigh : 67,
         octaveFolded: Boolean(p.octaveFolded),
         vibratoSmooth: p.vibratoSmooth !== undefined ? Boolean(p.vibratoSmooth) : true,
-        blindLive: p.blindLive !== undefined ? Boolean(p.blindLive) : true,
+        blindLive: p.blindLive !== undefined ? Boolean(p.blindLive) : false,
         latencyMs: Number.isFinite(p.latencyMs) ? p.latencyMs : 70
       };
     } catch {
@@ -153,6 +159,11 @@
     if (playBtn) playBtn.textContent = "▶ Play Selection";
     const prevBtn = document.getElementById("live-preview-btn");
     if (prevBtn) prevBtn.textContent = "▶ Play Loop";
+    if (refPoints && refPoints.length > 0) {
+      const { startSec } = getLiveLoopBounds();
+      liveCurrentSongSec = startSec;
+      renderLiveGuideCanvas(startSec);
+    }
   }
 
   // --- File Decoding & Pitch Extraction ---
@@ -723,6 +734,10 @@
       win.style.left = `${leftPct}%`;
       win.style.width = `${widthPct}%`;
     }
+    if (!isLoopPlaying && !isLiveRecording) {
+      liveCurrentSongSec = s;
+      renderLiveGuideCanvas(s);
+    }
   }
 
   function renderSavedSections() {
@@ -794,21 +809,302 @@
     return { startSec, endSec, durSec: endSec - startSec, speed, blend };
   }
 
+  // --- Live Scrolling Reference Pitch Guide + Real-Time Mic Overlay ---
+  function findRefIndexAt(t) {
+    if (!refPoints || refPoints.length === 0) return 0;
+    let lo = 0, hi = refPoints.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (refPoints[mid].t < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  function lookupRefMidiAt(tSong) {
+    if (!refPoints || refPoints.length === 0) return null;
+    const idx = findRefIndexAt(tSong);
+    let best = null;
+    let bestDt = 0.09;
+    for (let k = Math.max(0, idx - 3); k <= Math.min(refPoints.length - 1, idx + 3); k++) {
+      const p = refPoints[k];
+      const m = settings.vibratoSmooth ? (p.smoothMidi ?? p.midi) : p.midi;
+      if (m === null) continue;
+      const dt = Math.abs(p.t - tSong);
+      if (dt < bestDt) {
+        bestDt = dt;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  function getSectionMidiBounds(startSec, endSec) {
+    let minM = Infinity;
+    let maxM = -Infinity;
+    if (refPoints && refPoints.length > 0) {
+      const i0 = findRefIndexAt(Math.max(0, startSec - 1));
+      for (let i = i0; i < refPoints.length; i++) {
+        const p = refPoints[i];
+        if (p.t > endSec + 1) break;
+        const m = p.smoothMidi ?? p.midi;
+        if (m !== null) {
+          if (m < minM) minM = m;
+          if (m > maxM) maxM = m;
+        }
+      }
+    }
+    if (!isFinite(minM) || !isFinite(maxM)) {
+      minM = 55;
+      maxM = 70;
+    }
+    let lo = Math.floor(minM) - 2.5;
+    let hi = Math.ceil(maxM) + 2.5;
+    if (hi - lo < 10) {
+      const mid = (lo + hi) / 2;
+      lo = mid - 5;
+      hi = mid + 5;
+    }
+    return { minMidi: lo, maxMidi: hi };
+  }
+
+  function renderLiveGuideCanvas(curSongSec) {
+    const wrap = document.getElementById("live-guide-wrap");
+    const canvas = document.getElementById("live-guide-canvas");
+    const timeEl = document.getElementById("live-guide-time");
+    if (!wrap || !canvas) return;
+
+    if (!refPoints || refPoints.length === 0) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+
+    const { startSec, endSec } = getLiveLoopBounds();
+    if (timeEl) {
+      timeEl.textContent = `${formatTimePrecise(curSongSec)} / ${formatTime(endSec)}`;
+    }
+
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // 7-second scrolling window: 2.0s behind Now + 5.0s lookahead ahead of Now
+    const LOOKBACK = 2.0;
+    const LOOKAHEAD = 5.0;
+    const winStart = curSongSec - LOOKBACK;
+    const winEnd = curSongSec + LOOKAHEAD;
+    const spanT = LOOKBACK + LOOKAHEAD;
+
+    const padL = 44, padR = 12, padT = 18, padB = 20;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const { minMidi, maxMidi } = getSectionMidiBounds(startSec, endSec);
+    const xOf = (t) => padL + ((t - winStart) / spanT) * plotW;
+    const yOf = (m) => padT + ((maxMidi - m) / (maxMidi - minMidi)) * plotH;
+    const nowX = xOf(curSongSec);
+
+    // 1) Horizontal pitch grid & note labels
+    ctx.font = "600 10px -apple-system, sans-serif";
+    ctx.textAlign = "left";
+    const firstInt = Math.ceil(minMidi);
+    const lastInt = Math.floor(maxMidi);
+    const labelStep = (lastInt - firstInt) > 16 ? 3 : 2;
+    for (let m = firstInt; m <= lastInt; m++) {
+      const y = yOf(m);
+      const isC = ((m % 12) + 12) % 12 === 0;
+      ctx.strokeStyle = isC ? "rgba(148, 163, 184, 0.22)" : "rgba(148, 163, 184, 0.08)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+
+      if ((m - firstInt) % labelStep === 0 || isC) {
+        ctx.fillStyle = isC ? "#cbd5e1" : "#64748b";
+        ctx.fillText(PE.midiToDisplayName(m), 6, y + 3.5);
+      }
+    }
+
+    // 2) Shaded Vocal Bridge band (E4–G4 default)
+    const bLow = Math.max(minMidi, settings.bridgeLow);
+    const bHigh = Math.min(maxMidi, settings.bridgeHigh);
+    if (bHigh > bLow) {
+      const yTop = yOf(bHigh);
+      const yBot = yOf(bLow);
+      ctx.fillStyle = "rgba(168, 85, 247, 0.14)";
+      ctx.fillRect(padL, yTop, plotW, yBot - yTop);
+      ctx.fillStyle = "rgba(216, 180, 254, 0.72)";
+      ctx.fillText("BRIDGE", W - padR - 42, yTop + 11);
+    }
+
+    // 3) Vertical scrolling 1-second time markers + loop end curtain
+    const firstSec = Math.max(0, Math.ceil(winStart));
+    const lastSec = Math.floor(winEnd);
+    ctx.fillStyle = "#64748b";
+    for (let s = firstSec; s <= lastSec; s++) {
+      const x = xOf(s);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.1)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, H - padB);
+      ctx.stroke();
+      ctx.fillText(formatTime(s), x - 11, H - 5);
+    }
+
+    if (endSec < winEnd && endSec > winStart) {
+      const endX = xOf(endSec);
+      ctx.fillStyle = "rgba(2, 6, 23, 0.48)";
+      ctx.fillRect(endX, padT, Math.max(0, W - padR - endX), plotH);
+      ctx.strokeStyle = "rgba(244, 63, 94, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(endX, padT);
+      ctx.lineTo(endX, H - padB);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 4) Reference Vocal Contour (soft tolerance ribbon + crisp melody line)
+    const iStart = Math.max(0, findRefIndexAt(winStart - 0.1) - 1);
+    const tolSemi = settings.inTuneCents / 100;
+    const tolPx = Math.max(4, (tolSemi / (maxMidi - minMidi)) * plotH * 2);
+
+    const drawRefPath = (strokeStyle, lineWidth) => {
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      let prev = null;
+      for (let i = iStart; i < refPoints.length; i++) {
+        const p = refPoints[i];
+        if (p.t > winEnd + 0.1) break;
+        const m = settings.vibratoSmooth ? (p.smoothMidi ?? p.midi) : p.midi;
+        if (m === null || m < minMidi - 1 || m > maxMidi + 1) {
+          prev = null;
+          continue;
+        }
+        const x = xOf(p.t);
+        const y = yOf(m);
+        if (prev && p.t - prev.t < 0.12 && Math.abs(m - prev.m) < 6) {
+          ctx.lineTo(x, y);
+        } else {
+          ctx.moveTo(x, y);
+        }
+        prev = { t: p.t, m };
+      }
+      ctx.stroke();
+    };
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
+
+    drawRefPath("rgba(226, 232, 240, 0.16)", tolPx);
+    drawRefPath("rgba(248, 250, 252, 0.9)", 2.8);
+
+    // 5) Live Sung Pitch Overlay (real-time color-coded trail + glowing bead at Now!)
+    if (!settings.blindLive && livePitchTrail.length > 0) {
+      const colorForTier = (tier) =>
+        tier === "good" ? "#34d399"
+        : tier === "close" ? "#fbbf24"
+        : tier === "off" ? "#fb7185"
+        : "#38bdf8";
+
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = "round";
+      let prev = null;
+      for (let i = 0; i < livePitchTrail.length; i++) {
+        const pt = livePitchTrail[i];
+        if (pt.t < winStart - 0.1) continue;
+        if (pt.t > winEnd + 0.1) break;
+        if (pt.midi === null || pt.midi < minMidi - 2 || pt.midi > maxMidi + 2) {
+          prev = null;
+          continue;
+        }
+        const x = xOf(pt.t);
+        const y = yOf(pt.midi);
+        if (prev && pt.t - prev.t < 0.18 && Math.abs(pt.midi - prev.midi) < 6) {
+          ctx.strokeStyle = colorForTier(pt.tier);
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
+        prev = { t: pt.t, midi: pt.midi, x, y, tier: pt.tier };
+      }
+
+      // Live glowing pitch bead on the Now line if singing recently (within 0.25s)
+      const latest = livePitchTrail[livePitchTrail.length - 1];
+      if (latest && latest.midi !== null && Math.abs(curSongSec - latest.t) < 0.35) {
+        const by = Math.max(padT + 6, Math.min(H - padB - 6, yOf(latest.midi)));
+        const col = colorForTier(latest.tier);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(nowX, by, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#080e1d";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        const noteTxt = PE.midiToDisplayName(Math.round(latest.midi));
+        ctx.fillStyle = col;
+        ctx.font = "800 10px -apple-system, sans-serif";
+        ctx.fillText(noteTxt, nowX + 8, by + 3.5);
+      }
+    }
+
+    ctx.restore();
+
+    // 6) Glowing Vertical "NOW" Playhead Line
+    ctx.save();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(nowX, padT);
+    ctx.lineTo(nowX, H - padB);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(nowX, padT);
+    ctx.lineTo(nowX, H - padB);
+    ctx.stroke();
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(nowX - 15, 2, 30, 13);
+    ctx.fillStyle = "#061224";
+    ctx.font = "800 8.5px -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("NOW", nowX, 11.5);
+    ctx.restore();
+  }
+
   function animatePlayhead(startSec, durSec, speed) {
     const ph = document.getElementById("timeline-playhead");
-    if (!ph) return;
     const total = Math.max(1, getTotalSongDuration());
-    const wallStart = performance.now();
-    ph.classList.remove("hidden");
+    liveWallStartMs = performance.now();
+    livePlayStartSec = startSec;
+    livePlaySpeed = speed;
+    if (ph) ph.classList.remove("hidden");
 
     const tick = () => {
       if (!isLoopPlaying && !isLiveRecording) {
-        ph.classList.add("hidden");
+        if (ph) ph.classList.add("hidden");
         return;
       }
-      const elapsedSongSec = ((performance.now() - wallStart) / 1000) * speed;
+      const elapsedSongSec = ((performance.now() - liveWallStartMs) / 1000) * speed;
       const curSongSec = Math.min(startSec + durSec, startSec + elapsedSongSec);
-      ph.style.left = `${Math.min(100, (curSongSec / total) * 100)}%`;
+      liveCurrentSongSec = curSongSec;
+      if (ph) ph.style.left = `${Math.min(100, (curSongSec / total) * 100)}%`;
+      renderLiveGuideCanvas(curSongSec);
       playheadRaf = requestAnimationFrame(tick);
     };
     playheadRaf = requestAnimationFrame(tick);
@@ -817,6 +1113,8 @@
   function startPreviewLoopCycle() {
     const { startSec, durSec, speed, blend } = getLiveLoopBounds();
     const repeat = document.getElementById("repeat-loop-chk").checked;
+    livePitchTrail = [];
+    liveRecentMidis = [];
     playBackingSection(startSec, durSec, speed, blend);
     animatePlayhead(startSec, durSec, speed);
 
@@ -960,6 +1258,8 @@
     const { startSec, durSec, speed, blend } = getLiveLoopBounds();
     liveSpeed = speed;
     userStartOffsetSec = startSec;
+    livePitchTrail = [];
+    liveRecentMidis = [];
     isLiveRecording = true;
 
     const btn = document.getElementById("live-record-btn");
@@ -971,18 +1271,48 @@
     banner.classList.remove("hidden");
     recText.textContent = settings.blindLive
       ? `Recording ${formatTime(startSec)} → ${formatTime(startSec + durSec)} (blind mode)…`
-      : "Listening…";
+      : "Listening… sing along with the scrolling guide";
 
     playBackingSection(startSec, durSec, speed, blend);
+    animatePlayhead(startSec, durSec, speed);
 
     await recorder.start({
       onLevel: (rms) => {
         document.getElementById("live-mic-fill").style.width = `${Math.min(100, Math.round(rms * 520))}%`;
       },
       onLivePitch: settings.blindLive ? null : (res) => {
-        if (res.midi !== null) {
-          recText.textContent = `Pitch: ${PE.midiToDisplayName(res.midi)}`;
+        const elapsedSongSec = ((performance.now() - liveWallStartMs) / 1000) * speed;
+        const tSong = startSec + Math.max(0, elapsedSongSec - (settings.latencyMs / 1000) * speed);
+
+        if (res.midi === null) {
+          liveRecentMidis = [];
+          livePitchTrail.push({ t: tSong, midi: null, tier: "gap" });
+          return;
         }
+
+        // Light 3-frame median smoothing to suppress single-frame octave glitches
+        liveRecentMidis.push(res.midi);
+        if (liveRecentMidis.length > 3) liveRecentMidis.shift();
+        const sorted = [...liveRecentMidis].sort((a, b) => a - b);
+        const smoothM = sorted[Math.floor(sorted.length / 2)];
+
+        const refM = lookupRefMidiAt(tSong);
+        let tier = "gap";
+        let errLabel = "";
+        if (refM !== null) {
+          let diffCents = Math.round((smoothM - refM) * 100);
+          if (settings.octaveFolded) {
+            while (diffCents > 600) diffCents -= 1200;
+            while (diffCents < -600) diffCents += 1200;
+          }
+          const absC = Math.abs(diffCents);
+          tier = absC <= settings.inTuneCents ? "good" : absC <= settings.inTuneCents + 20 ? "close" : "off";
+          errLabel = ` (${diffCents >= 0 ? "+" : ""}${diffCents}¢)`;
+        }
+
+        livePitchTrail.push({ t: tSong, midi: smoothM, tier });
+        if (livePitchTrail.length > 2400) livePitchTrail.shift();
+        recText.textContent = `Live: ${PE.midiToDisplayName(Math.round(smoothM))}${errLabel}`;
       }
     });
 
@@ -1141,6 +1471,10 @@
         });
         document.getElementById("panel-bounce").classList.toggle("hidden", activeMode !== "bounce");
         document.getElementById("panel-live").classList.toggle("hidden", activeMode !== "live");
+        if (activeMode === "live" && refPoints && refPoints.length > 0) {
+          const { startSec } = getLiveLoopBounds();
+          renderLiveGuideCanvas(isLoopPlaying || isLiveRecording ? liveCurrentSongSec : startSec);
+        }
       });
     });
 
@@ -1370,8 +1704,23 @@
     });
     document.getElementById("set-blind-live").addEventListener("change", (e) => {
       settings.blindLive = e.target.checked;
+      const overlayChk = document.getElementById("live-overlay-chk");
+      if (overlayChk) overlayChk.checked = !settings.blindLive;
       saveSettings();
+      renderLiveGuideCanvas(liveCurrentSongSec);
     });
+
+    const overlayChk = document.getElementById("live-overlay-chk");
+    if (overlayChk) {
+      overlayChk.checked = !settings.blindLive;
+      overlayChk.addEventListener("change", (e) => {
+        settings.blindLive = !e.target.checked;
+        const setBlind = document.getElementById("set-blind-live");
+        if (setBlind) setBlind.checked = settings.blindLive;
+        saveSettings();
+        renderLiveGuideCanvas(liveCurrentSongSec);
+      });
+    }
     document.getElementById("clear-cache-btn").addEventListener("click", async () => {
       if (window.PitchAudioCache) await window.PitchAudioCache.clearAllTracks();
       const btn = document.getElementById("clear-cache-btn");

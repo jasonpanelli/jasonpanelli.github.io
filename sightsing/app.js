@@ -523,7 +523,7 @@
     showMicError("");
     stopPlayback();
     try {
-      await recorder.init();
+      await recorder.requestPermission();
     } catch {
       showMicError("Microphone permission denied. Allow microphone access to sight-sing.");
       return;

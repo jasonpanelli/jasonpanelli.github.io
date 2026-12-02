@@ -1080,3 +1080,64 @@ canvas {
   gap: 10px;
   padding-top: 4px;
 }
+
+/* Live Scrolling Pitch Guide & Real-Time Overlay */
+.live-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+}
+
+.live-guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.live-guide-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-guide-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.live-guide-time {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-overlay-pill {
+  padding: 4px 9px;
+  font-size: 0.72rem;
+}
+
+.live-guide-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: default;
+}
+
+.live-guide-legend {
+  margin-top: 0;
+  gap: 8px;
+  font-size: 0.69rem;
+}
+
+.dot-now {
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.8);
+}

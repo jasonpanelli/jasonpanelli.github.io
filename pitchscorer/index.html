@@ -7,10 +7,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Song Pitch Scorer</title>
-  <link rel="stylesheet" href="style.css?v=4" />
-  <script src="../shared/pitch-engine.js"></script>
-  <script src="../shared/studio-state.js?v=4"></script>
-  <script src="audio-cache.js"></script>
+  <link rel="stylesheet" href="style.css?v=5" />
+  <script src="../shared/pitch-engine.js?v=4"></script>
+  <script src="../shared/studio-state.js?v=5"></script>
+  <script src="audio-cache.js?v=4"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -190,6 +190,31 @@
               <strong id="blend-val-label">0% (Instrumental Only)</strong>
             </div>
             <input id="vocal-blend-slider" type="range" min="0" max="100" step="5" value="0" class="range-input" />
+          </div>
+        </div>
+
+        <!-- Live Scrolling Reference Pitch Guide + Real-Time Mic Overlay -->
+        <div id="live-guide-wrap" class="live-guide-card hidden">
+          <div class="live-guide-header">
+            <div class="live-guide-title-row">
+              <span class="live-guide-title">Live Pitch Guide</span>
+              <span id="live-guide-time" class="live-guide-time">0:00.0</span>
+            </div>
+            <label class="chk-pill live-overlay-pill" title="Overlay your live sung pitch as you record">
+              <input type="checkbox" id="live-overlay-chk" checked />
+              <span>Show My Pitch</span>
+            </label>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="live-guide-canvas" class="live-guide-canvas" width="680" height="220"></canvas>
+          </div>
+          <div class="legend-row live-guide-legend">
+            <span class="leg-item"><span class="dot dot-ref"></span>Reference</span>
+            <span class="leg-item"><span class="dot dot-now"></span>Now</span>
+            <span class="leg-item"><span class="dot dot-good"></span>In tune</span>
+            <span class="leg-item"><span class="dot dot-close"></span>Close</span>
+            <span class="leg-item"><span class="dot dot-off"></span>Off</span>
+            <span class="leg-item"><span class="dot dot-bridge"></span>Bridge</span>
           </div>
         </div>
 
@@ -426,6 +451,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
