@@ -856,30 +856,32 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
 
   const rollCandidateOffsets = () => {
     const candidate = [0]; // Note 1 is always root (do, offset 0)
+    // In 3-note ear training, ban returning to unison do (offset 0) on Note 3 (do-X-do is no harder than a 2-note interval)
+    // Keep Stage 3's 3-note triad (only 3 offsets) exempted so it doesn't deterministically alternate 2 patterns.
+    const banUnisonReturnOnNote3 = length === 3 && validOffsets.length >= 4;
+
     for (let i = 1; i < length; i++) {
       const prevOff = candidate[i - 1];
+      const disallowOff = (off) => {
+        if (!settings.allowRepeats && off === prevOff) return true;
+        if (banUnisonReturnOnNote3 && i === 2 && off === 0) return true;
+        return false;
+      };
 
       if (settings.samplingMode === "adaptive") {
         let pool = validOffsets;
-        if (!settings.allowRepeats) {
-          const filtered = validOffsets.filter((off) => off !== prevOff);
-          if (filtered.length > 0) pool = filtered;
-        }
+        const filtered = validOffsets.filter((off) => !disallowOff(off));
+        if (filtered.length > 0) pool = filtered;
         candidate.push(weightedRandomPick(pool, (off) => offsetWeights.get(off) || 1.0));
       } else {
-        let eligibleDegrees = availableDegrees;
-        if (!settings.allowRepeats) {
-          const nonRepeating = availableDegrees.filter((deg) =>
-            degreeToOffsets.get(deg).some((off) => off !== prevOff)
-          );
-          if (nonRepeating.length > 0) eligibleDegrees = nonRepeating;
-        }
+        let eligibleDegrees = availableDegrees.filter((deg) =>
+          degreeToOffsets.get(deg).some((off) => !disallowOff(off))
+        );
+        if (eligibleDegrees.length === 0) eligibleDegrees = availableDegrees;
         const deg = randomItem(eligibleDegrees);
         let candidateOffsets = degreeToOffsets.get(deg);
-        if (!settings.allowRepeats) {
-          const filtered = candidateOffsets.filter((off) => off !== prevOff);
-          if (filtered.length > 0) candidateOffsets = filtered;
-        }
+        const filtered = candidateOffsets.filter((off) => !disallowOff(off));
+        if (filtered.length > 0) candidateOffsets = filtered;
         candidate.push(randomItem(candidateOffsets));
       }
     }
@@ -1051,6 +1053,73 @@ async function playSequence({ allowAutoCadence = true } = {}) {
     if (gen !== playbackGeneration) return;
     playSeqBtn.classList.remove("playing");
   }, melodyStartMs + sequence.length * stepMs + 160);
+  activeTimeouts.push(endTimer);
+}
+
+// Resolve a user's guessed pitch class into the closest singable/playable octave to the actual note
+function resolveGuessedMidi(index) {
+  if (index <= 0 || index >= sequence.length) return sequence[0];
+  const rootMidi = sequence[0];
+  const actualMidi = sequence[index];
+  const guessPc = guesses[index];
+  if (guessPc === null || guessPc === undefined) return actualMidi;
+  if (guessPc === getSemitoneOffset(actualMidi, rootMidi)) return actualMidi;
+
+  // Prefer matching offsets from the active stage pool; fallback to any valid octave within MIN..MAX
+  const validPool = getActiveOffsets()
+    .filter((off) => ((off % 12) + 12) % 12 === guessPc)
+    .map((off) => rootMidi + off)
+    .filter((m) => m >= MIN_MIDI && m <= MAX_MIDI);
+
+  let candidates = validPool;
+  if (candidates.length === 0) {
+    candidates = [];
+    for (let oct = -2; oct <= 2; oct++) {
+      const m = rootMidi + guessPc + oct * 12;
+      if (m >= MIN_MIDI && m <= MAX_MIDI) candidates.push(m);
+    }
+  }
+  if (candidates.length === 0) return actualMidi;
+  candidates.sort((a, b) => Math.abs(a - actualMidi) - Math.abs(b - actualMidi));
+  return candidates[0];
+}
+
+async function playGuessedNote(index) {
+  if (!isAudioReady || !instrument || !isConfirmed || index < 1 || index >= sequence.length) return;
+  stopPlayback();
+  await ensureAudioStarted();
+
+  const gen = playbackGeneration;
+  const guessMidi = resolveGuessedMidi(index);
+  const duration = SPEED_CONFIG[settings.speed].duration;
+  instrument.triggerAttackRelease(midiToToneNote(guessMidi), duration);
+  highlightNoteCard(index, Math.min(520, SPEED_CONFIG[settings.speed].stepMs), gen);
+}
+
+async function playGuessedSequence() {
+  if (!isAudioReady || !instrument || !isConfirmed || sequence.length === 0) return;
+  stopPlayback();
+  await ensureAudioStarted();
+
+  const gen = playbackGeneration;
+  const { stepMs, duration } = SPEED_CONFIG[settings.speed];
+  const guessSeq = sequence.map((midi, idx) => (idx === 0 ? midi : resolveGuessedMidi(idx)));
+  const guessBtn = document.getElementById("banner-play-guess-btn");
+  if (guessBtn) guessBtn.classList.add("is-playing");
+
+  guessSeq.forEach((midi, idx) => {
+    const startTimer = setTimeout(() => {
+      if (gen !== playbackGeneration) return;
+      instrument.triggerAttackRelease(midiToToneNote(midi), duration);
+      highlightNoteCard(idx, Math.max(260, stepMs - 80), gen);
+    }, idx * stepMs);
+    activeTimeouts.push(startTimer);
+  });
+
+  const endTimer = setTimeout(() => {
+    if (gen !== playbackGeneration) return;
+    if (guessBtn) guessBtn.classList.remove("is-playing");
+  }, guessSeq.length * stepMs + 160);
   activeTimeouts.push(endTimer);
 }
 
@@ -1572,14 +1641,22 @@ function renderNoteCards() {
           <span class="slot-badge slot-badge-ok">✓ Right</span>
           <span class="slot-sub">${pitchStr}</span>
         `;
+        slotBtn.addEventListener("click", () => playSingleNote(i));
       } else {
         slotBtn.innerHTML = `
-          <span class="slot-wrong-guess">${getSolfegeName(guess)}</span>
+          <span class="slot-wrong-guess-pill" data-play-guess="${i}" title="Tap to hear your guess (${getSolfegeName(guess)})">▶ ${getSolfegeName(guess)}</span>
           <span class="slot-correct-answer">${getSolfegeName(actualSemitone)}</span>
           <span class="slot-sub">${pitchStr}</span>
         `;
+        slotBtn.addEventListener("click", (e) => {
+          if (e.target.closest("[data-play-guess]")) {
+            e.stopPropagation();
+            playGuessedNote(i);
+          } else {
+            playSingleNote(i);
+          }
+        });
       }
-      slotBtn.addEventListener("click", () => playSingleNote(i));
     }
 
     card.appendChild(playBtn);
@@ -1609,31 +1686,49 @@ function renderFeedbackBanner() {
   const runDone = metrics.n >= GOAL_TRIALS;
 
   banner.className = `feedback-banner ${isPerfect ? "is-perfect" : "is-partial"}`;
+  const compareButtonsHtml = !isPerfect
+    ? `
+      <div class="feedback-compare-row">
+        <button type="button" class="feedback-cmp-btn" id="banner-play-actual-btn" ${!isAudioReady ? "disabled" : ""}>▶ Actual</button>
+        <button type="button" class="feedback-cmp-btn is-guess" id="banner-play-guess-btn" ${!isAudioReady ? "disabled" : ""}>▶ My Guess</button>
+      </div>
+    `
+    : "";
+
   if (survivalActive && survivalOver) {
     const pbNote = survivalLastResult && survivalLastResult.isPB ? " — NEW PB! 🏆" : survivalLastResult ? ` (PB: ${survivalLastResult.best})` : "";
     banner.innerHTML = `
-      <div>
+      <div class="feedback-main">
         <div>Survival Over · Score: ${survivalScore}${pbNote}</div>
-        <div class="feedback-sub">Replay notes above, tap Next Sequence to play again, or tap Survival to exit.</div>
+        <div class="feedback-sub">Compare Actual vs. My Guess, tap Next Sequence to play again, or exit Survival.</div>
+        ${compareButtonsHtml}
       </div>
     `;
-    return;
+  } else {
+    banner.innerHTML = `
+      <div class="feedback-main">
+        <div>${isPerfect ? `Perfect! ${right}/${total} right${currentCombo >= 3 ? ` · 🔥 ${currentCombo}×` : ""}` : `${right}/${total} right`}</div>
+        <div class="feedback-sub">${
+          runDone
+            ? `${GOAL_TRIALS}/${GOAL_TRIALS} complete (${metrics.pct}%)! Ready to archive & start a new run.`
+            : isPerfect
+            ? "Replay any note or tap Next Sequence when ready."
+            : "Compare Actual vs. My Guess below (or tap your crossed-out guess on any card)."
+        }</div>
+        ${compareButtonsHtml}
+      </div>
+      ${runDone ? `<button type="button" class="feedback-stats-btn" id="banner-new-run-btn">New Run →</button>` : ""}
+    `;
   }
 
-  banner.innerHTML = `
-    <div>
-      <div>${isPerfect ? `Perfect! ${right}/${total} right${currentCombo >= 3 ? ` · 🔥 ${currentCombo}×` : ""}` : `${right}/${total} right`}</div>
-      <div class="feedback-sub">${
-        runDone
-          ? `${GOAL_TRIALS}/${GOAL_TRIALS} complete (${metrics.pct}%)! Ready to archive & start a new run.`
-          : isPerfect
-          ? "Replay any note or tap Next Sequence when ready."
-          : "Tap any note or Cadence above to compare before moving on."
-      }</div>
-    </div>
-    ${runDone ? `<button type="button" class="feedback-stats-btn" id="banner-new-run-btn">New Run →</button>` : ""}
-  `;
-
+  const actualBtn = document.getElementById("banner-play-actual-btn");
+  if (actualBtn) {
+    actualBtn.addEventListener("click", () => playSequence({ allowAutoCadence: false }));
+  }
+  const guessBtn = document.getElementById("banner-play-guess-btn");
+  if (guessBtn) {
+    guessBtn.addEventListener("click", playGuessedSequence);
+  }
   const bannerBtn = document.getElementById("banner-new-run-btn");
   if (bannerBtn) {
     bannerBtn.addEventListener("click", openStatsModal);
@@ -2625,6 +2720,9 @@ function bindEvents() {
         e.preventDefault();
         handleConfirm();
       }
+    } else if (key === "g" && isConfirmed) {
+      e.preventDefault();
+      playGuessedSequence();
     } else if (key === "r") {
       e.preventDefault();
       handleRefresh(false);

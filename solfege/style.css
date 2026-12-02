@@ -1864,3 +1864,61 @@ button {
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Compare Actual vs. My Guess Playback */
+.feedback-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.feedback-compare-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.feedback-cmp-btn {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+.feedback-cmp-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.feedback-cmp-btn.is-guess {
+  background: rgba(251, 113, 133, 0.16);
+  border-color: rgba(251, 113, 133, 0.46);
+  color: #fecdd3;
+}
+
+.feedback-cmp-btn.is-playing {
+  box-shadow: 0 0 0 2px rgba(251, 113, 133, 0.35);
+}
+
+.slot-wrong-guess-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(251, 113, 133, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.38);
+  color: #fda4af;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-decoration: line-through;
+  cursor: pointer;
+}
+
+.slot-wrong-guess-pill:hover {
+  background: rgba(251, 113, 133, 0.28);
+}
