@@ -432,8 +432,14 @@
     if (!currentScore) return;
     const s = currentScore;
 
+    const diagParts = [];
+    if (s.skippedShortNotes > 0) diagParts.push(`${s.skippedShortNotes} short <160ms skipped`);
+    if (s.slowScoopCount > 0) diagParts.push(`↗ ${s.slowScoopCount} slow scoop${s.slowScoopCount === 1 ? "" : "s"}`);
+    if (s.holdDriftCount > 0) diagParts.push(`↘ ${s.holdDriftCount} hold drift${s.holdDriftCount === 1 ? "" : "s"}`);
+    const diagSuffix = diagParts.length > 0 ? ` · ${diagParts.join(" · ")}` : "";
+
     document.getElementById("score-meta-line").textContent =
-      `MIDI target boxes · Tolerance ±${settings.inTuneCents}¢ · Timing ±${settings.timingMs}ms · ${settings.octaveFolded ? "Octave-folded" : "Exact octave"}`;
+      `Note-core scoring (vibrato-centered) · ±${settings.inTuneCents}¢${diagSuffix}`;
 
     // Show +X% NEW PB! badge when beating previous best
     const pbBadge = document.getElementById("pb-delta-badge");
@@ -636,6 +642,20 @@
         const bw = Math.max(4, bx1 - bx0);
         const by = yOf(n.midi) - boxH / 2;
 
+        // Short passing/ornament notes (<160ms): subtle dashed visual box, unscored!
+        if (n.isPassingNote || n.tier === "unscored") {
+          drawRoundedRect(ctx, bx0, by + 2, bw, Math.max(7, boxH - 4), 3);
+          ctx.fillStyle = "rgba(148, 163, 184, 0.08)";
+          ctx.fill();
+          ctx.save();
+          ctx.setLineDash([2, 2]);
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.32)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+          return;
+        }
+
         const fillCol = n.tier === "good"
           ? "rgba(16, 185, 129, 0.16)"
           : n.tier === "close"
@@ -671,6 +691,14 @@
           ctx.font = "700 9px -apple-system, sans-serif";
           ctx.fillText(n.noteName, bx0 + 4, yOf(n.midi) + 3);
         }
+
+        // Non-punishing micro-marker above box for slow scoop (↗) or hold drift (↘/↗)
+        if (n.hasSlowScoop || n.hasHoldDrift) {
+          ctx.font = "700 9px -apple-system, sans-serif";
+          ctx.fillStyle = "#7dd3fc";
+          const tag = n.hasSlowScoop ? "↗scoop" : `${n.driftCents < 0 ? "↘" : "↗"}${n.driftCents}¢`;
+          ctx.fillText(tag, bx0 + 2, Math.max(padT + 9, by - 3));
+        }
       });
     }
 
@@ -703,7 +731,9 @@
         ? "#f59e0b"
         : pt.tier === "off"
         ? "#f43f5e"
-        : "rgba(148, 163, 184, 0.38)"; // Smooth neutral transitions between note boxes
+        : pt.tier === "edge"
+        ? "rgba(125, 211, 252, 0.55)" // Soft cyan for onset scoops & release falls (unpenalized phrasing!)
+        : "rgba(148, 163, 184, 0.32)"; // Smooth neutral transitions between note boxes
 
       if (prevUser && pt.t - prevUser.t < 0.09 && Math.abs(displayMidi - prevUser.m) < 6) {
         ctx.strokeStyle = col;
@@ -747,6 +777,13 @@
       const worstStr = p.worstPoint
         ? ` · Worst: ${PE.midiToDisplayName(p.worstPoint.refMidi)} (${p.worstPoint.cents > 0 ? "+" : ""}${Math.round(p.worstPoint.cents)}¢)`
         : "";
+      const styleNotes = [];
+      if (p.slowScoopCount > 0) styleNotes.push(`↗ ${p.slowScoopCount} slow scoop`);
+      if (p.worstDriftNote) {
+        const d = p.worstDriftNote.driftCents;
+        styleNotes.push(`${d < 0 ? "↘" : "↗"} ${p.worstDriftNote.noteName} ${d > 0 ? "+" : ""}${d}¢ drift`);
+      }
+      const styleStr = styleNotes.length > 0 ? ` · ${styleNotes.join(" · ")}` : "";
 
       const btn = document.createElement("button");
       btn.type = "button";
@@ -758,7 +795,7 @@
             <span class="phrase-time">${formatTimePrecise(p.startTime)} – ${formatTimePrecise(p.endTime)}</span>
             ${crossesBridge ? `<span class="bridge-tag">Bridge</span>` : ""}
           </div>
-          <div class="phrase-sub">${PE.midiToDisplayName(p.minMidi)}–${PE.midiToDisplayName(p.maxMidi)} · ${biasStr}${worstStr}</div>
+          <div class="phrase-sub">${PE.midiToDisplayName(p.minMidi)}–${PE.midiToDisplayName(p.maxMidi)} · ${biasStr}${worstStr}${styleStr}</div>
         </div>
         <span class="phrase-score ${scoreClass}">${p.inTunePct}%</span>
       `;

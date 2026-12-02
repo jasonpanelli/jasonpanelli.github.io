@@ -542,12 +542,19 @@
 
   // ------------------------------------------------------------
   // Score User Vocal Contour Against Clean MIDI Note Blocks
+  // Musical Note-Core Model (non-robotic):
+  //  - Skips very short passing/grace notes (<160ms) from grading
+  //  - Trims onset scoop grace window & release tail
+  //  - Applies ~180ms vibrato-centering average to find true pitch center
+  //  - Tracks Slow Scoops & Intra-Note Hold Drift separately (non-punishing)
   // ------------------------------------------------------------
   function scoreAgainstMidiNotes(refNotes, userPoints, {
     inTuneCents = 25,
     closeCents = 45,
     timingWindowSec = 0.12,
     minVoicedRunFrames = 4,
+    minScoreNoteDurSec = 0.16,
+    vibWindowSec = 0.18,
     octaveFolded = false,
     useSmoothed = true,
     pauseGapSec = 0.65,
@@ -577,25 +584,69 @@
       return { ...pt, cleanMidi: isLeading ? null : getMidi(pt) };
     });
 
-    // Helper: find best matching user frame around time t against target integer MIDI
+    // Helper: vibrato-canceling moving average (~180ms = ~1 full cycle of 5.5Hz vibrato)
+    const smoothVibratoCents = (samples) => {
+      const halfW = vibWindowSec / 2;
+      return samples.map((s, idx) => {
+        let sum = 0;
+        let cnt = 0;
+        for (let k = idx; k >= 0; k--) {
+          if (s.t - samples[k].t > halfW) break;
+          sum += samples[k].rawCents;
+          cnt++;
+        }
+        for (let k = idx + 1; k < samples.length; k++) {
+          if (samples[k].t - s.t > halfW) break;
+          sum += samples[k].rawCents;
+          cnt++;
+        }
+        return { ...s, centerCents: cnt > 0 ? sum / cnt : s.rawCents };
+      });
+    };
+
     const frameResults = [];
     const scoredNotes = [];
     let uPtr = 0;
 
     for (let ni = 0; ni < refNotes.length; ni++) {
       const note = refNotes[ni];
-      const noteCents = [];
-      let noteGood = 0;
-      let noteScored = 0;
-      let noteTotal = 0;
+      const dur = Math.max(0, note.endTime - note.startTime);
+      const isShortPassing = dur < minScoreNoteDurSec;
 
       // Advance pointer conservatively
       while (uPtr < userClean.length && userClean[uPtr].t < note.startTime - timingWindowSec - 0.1) {
         uPtr++;
       }
 
+      // Skip grading for very short passing/ornament notes (<160ms)
+      if (isShortPassing) {
+        scoredNotes.push({
+          ...note,
+          index: ni,
+          duration: Number(dur.toFixed(3)),
+          isPassingNote: true,
+          coreStart: note.startTime,
+          coreEnd: note.endTime,
+          scoredFrames: 0,
+          totalFrames: 0,
+          inTunePct: null,
+          medianCents: null,
+          medianAbsErr: null,
+          hasSlowScoop: false,
+          scoopMs: 0,
+          scoopDepthCents: 0,
+          hasHoldDrift: false,
+          driftCents: 0,
+          tier: "unscored"
+        });
+        continue;
+      }
+
+      // 1) Collect matched user frames across the note span
+      const rawMatched = [];
+      let totalGridSteps = 0;
       for (let t = note.startTime; t <= note.endTime - stepSec * 0.4; t += stepSec) {
-        noteTotal++;
+        totalGridSteps++;
         let bestMidi = null;
         let bestCents = null;
         let bestAbs = Infinity;
@@ -614,70 +665,223 @@
           }
         }
 
-        if (bestMidi === null) {
-          frameResults.push({ t: Number(t.toFixed(3)), refMidi: note.midi, userMidi: null, cents: null, tier: "missed", noteIndex: ni });
-        } else {
-          const tier = bestAbs <= inTuneCents ? "good" : bestAbs <= closeCents ? "close" : "off";
-          if (tier === "good") noteGood++;
-          noteScored++;
-          noteCents.push(bestCents);
-          frameResults.push({
-            t: Number(t.toFixed(3)),
-            refMidi: note.midi,
-            userMidi: bestMidi,
-            cents: Math.round(bestCents),
-            tier,
-            noteIndex: ni
-          });
+        if (bestMidi !== null) {
+          rawMatched.push({ t: Number(t.toFixed(3)), userMidi: bestMidi, rawCents: bestCents });
         }
       }
 
-      const noteMedCents = noteCents.length > 0 ? Math.round(median(noteCents)) : null;
-      const noteMedAbs = noteCents.length > 0 ? Math.round(median(noteCents.map(Math.abs))) : null;
-      const notePct = noteScored > 0 ? Math.round((noteGood / noteScored) * 100) : 0;
-      let noteTier = "missed";
-      if (noteScored > 0) {
-        if (notePct >= 75 || (noteMedAbs !== null && noteMedAbs <= inTuneCents)) noteTier = "good";
-        else if (notePct >= 45 || (noteMedAbs !== null && noteMedAbs <= closeCents)) noteTier = "close";
-        else noteTier = "off";
+      // If too few frames matched (<4 frames / 80ms), treat as missed
+      if (rawMatched.length < 4) {
+        for (let t = note.startTime; t <= note.endTime - stepSec * 0.4; t += stepSec) {
+          frameResults.push({
+            t: Number(t.toFixed(3)),
+            refMidi: note.midi,
+            userMidi: null,
+            cents: null,
+            tier: "missed",
+            noteIndex: ni,
+            isCore: true
+          });
+        }
+        scoredNotes.push({
+          ...note,
+          index: ni,
+          duration: Number(dur.toFixed(3)),
+          isPassingNote: false,
+          coreStart: note.startTime,
+          coreEnd: note.endTime,
+          scoredFrames: 0,
+          totalFrames: totalGridSteps,
+          inTunePct: 0,
+          medianCents: null,
+          medianAbsErr: null,
+          hasSlowScoop: false,
+          scoopMs: 0,
+          scoopDepthCents: 0,
+          hasHoldDrift: false,
+          driftCents: 0,
+          tier: "missed"
+        });
+        continue;
+      }
+
+      // 2) Apply 180ms vibrato-centering moving average
+      const vibCentered = smoothVibratoCents(rawMatched);
+
+      // 3) Define Steady-State Core (forgiving onset scoop grace + release tail trim)
+      const attackTrim = Math.min(0.13, dur * 0.22);
+      const releaseTrim = Math.min(0.08, dur * 0.12);
+      const coreStart = note.startTime + attackTrim;
+      const coreEnd = note.endTime - releaseTrim;
+
+      let coreSamples = vibCentered.filter((s) => s.t >= coreStart && s.t <= coreEnd);
+      if (coreSamples.length < 3) {
+        // Fallback for shorter notes (~160-240ms): keep the middle 60% of matched frames
+        const cut = Math.floor(vibCentered.length * 0.2);
+        coreSamples = vibCentered.slice(cut, Math.max(cut + 1, vibCentered.length - cut));
+      }
+
+      const coreCentsList = coreSamples.map((s) => s.centerCents);
+      const noteMedCents = Math.round(median(coreCentsList));
+      const noteMedAbs = Math.round(median(coreCentsList.map(Math.abs)));
+
+      let coreGood = 0;
+      coreSamples.forEach((s) => {
+        const absC = Math.abs(s.centerCents);
+        const tier = absC <= inTuneCents ? "good" : absC <= closeCents ? "close" : "off";
+        if (tier === "good") coreGood++;
+        frameResults.push({
+          t: s.t,
+          refMidi: note.midi,
+          userMidi: s.userMidi,
+          cents: Math.round(s.centerCents),
+          tier,
+          noteIndex: ni,
+          isCore: true
+        });
+      });
+
+      const notePct = Math.round((coreGood / coreSamples.length) * 100);
+      let noteTier = "off";
+      if (Math.abs(noteMedCents) <= inTuneCents || notePct >= 75) noteTier = "good";
+      else if (Math.abs(noteMedCents) <= closeCents || notePct >= 45) noteTier = "close";
+
+      // 4) Chronological user frames inside this note (no future-peeking timing window!)
+      // Used strictly for expressive Scoop & Hold-Drift diagnostics so real pitch trajectory is preserved.
+      const chronoFrames = [];
+      for (let u = uPtr; u < userClean.length; u++) {
+        const up = userClean[u];
+        if (up.t < note.startTime - 0.04) continue;
+        if (up.t > note.endTime + 0.04) break;
+        if (up.cleanMidi === null) continue;
+        chronoFrames.push({
+          t: up.t,
+          userMidi: up.cleanMidi,
+          rawCents: centsBetween(up.cleanMidi, note.midi, octaveFolded)
+        });
+      }
+
+      // Separate Diagnostic A: Slow Onset Scoop (only on notes that actually settle on/near pitch!)
+      let hasSlowScoop = false;
+      let scoopMs = 0;
+      let scoopDepthCents = 0;
+      let settledAtTime = coreStart;
+      if (dur >= 0.28 && noteTier !== "off" && chronoFrames.length >= 8) {
+        const firstSettledIdx = chronoFrames.findIndex((s) => Math.abs(s.rawCents) <= inTuneCents);
+        if (firstSettledIdx >= 4) {
+          const attackSlice = chronoFrames.slice(0, firstSettledIdx);
+          const minAttackCents = Math.min(...attackSlice.map((s) => s.rawCents));
+          const durScoopSec = chronoFrames[firstSettledIdx].t - chronoFrames[0].t;
+          if (minAttackCents <= -45 && durScoopSec >= 0.16 && durScoopSec / dur >= 0.22) {
+            hasSlowScoop = true;
+            scoopMs = Math.round(durScoopSec * 1000);
+            scoopDepthCents = Math.round(Math.abs(minAttackCents));
+            settledAtTime = Math.max(coreStart, chronoFrames[firstSettledIdx].t);
+          }
+        }
+      }
+
+      // Separate Diagnostic B: Intra-Note Hold Drift (sustained notes >= 0.38s, measured AFTER settling)
+      let hasHoldDrift = false;
+      let driftCents = 0;
+      if (dur >= 0.38 && chronoFrames.length >= 12) {
+        const chronoVib = smoothVibratoCents(chronoFrames);
+        const chronoCore = chronoVib.filter((s) => s.t >= settledAtTime && s.t <= coreEnd);
+        if (chronoCore.length >= 10) {
+          // Compare first third vs last third of steady-state core to measure real sustained sag/creep
+          const third = Math.max(3, Math.floor(chronoCore.length / 3));
+          const earlyMed = median(chronoCore.slice(0, third).map((s) => s.centerCents));
+          const lateMed = median(chronoCore.slice(chronoCore.length - third).map((s) => s.centerCents));
+          driftCents = Math.round(lateMed - earlyMed);
+          if (Math.abs(driftCents) >= 16) {
+            hasHoldDrift = true;
+          }
+        }
       }
 
       scoredNotes.push({
         ...note,
         index: ni,
-        scoredFrames: noteScored,
-        totalFrames: noteTotal,
+        duration: Number(dur.toFixed(3)),
+        isPassingNote: false,
+        coreStart: Number(coreStart.toFixed(3)),
+        coreEnd: Number(coreEnd.toFixed(3)),
+        scoredFrames: coreSamples.length,
+        totalFrames: totalGridSteps,
         inTunePct: notePct,
         medianCents: noteMedCents,
         medianAbsErr: noteMedAbs,
+        hasSlowScoop,
+        scoopMs,
+        scoopDepthCents,
+        hasHoldDrift,
+        driftCents,
         tier: noteTier
       });
     }
 
-    // Build clean user plot points colored against overlapping MIDI note blocks
+    // Build clean user plot points:
+    // - Inside an evaluable note's Steady-State Core -> colored by vibrato-centered core accuracy
+    // - On onset scoops, release tails, or passing notes (<160ms) -> "edge" (soft translucent phrasing cue!)
     const userPlotPoints = [];
+    const evaluableNotes = scoredNotes.filter((n) => !n.isPassingNote);
     let nIdx = 0;
+
+    // Pre-compute light 180ms vibrato-centered midi for smooth visual coloring
+    const halfVib = vibWindowSec / 2;
+    const userPlotCentered = userClean.map((up, idx) => {
+      if (up.cleanMidi === null) return null;
+      let sum = 0, cnt = 0;
+      for (let k = idx; k >= 0; k--) {
+        if (up.t - userClean[k].t > halfVib) break;
+        if (userClean[k].cleanMidi === null || Math.abs(userClean[k].cleanMidi - up.cleanMidi) > 1.8) break;
+        sum += userClean[k].cleanMidi;
+        cnt++;
+      }
+      for (let k = idx + 1; k < userClean.length; k++) {
+        if (userClean[k].t - up.t > halfVib) break;
+        if (userClean[k].cleanMidi === null || Math.abs(userClean[k].cleanMidi - up.cleanMidi) > 1.8) break;
+        sum += userClean[k].cleanMidi;
+        cnt++;
+      }
+      return cnt > 0 ? sum / cnt : up.cleanMidi;
+    });
+
     for (let u = 0; u < userClean.length; u++) {
       const up = userClean[u];
       if (up.cleanMidi === null) {
         userPlotPoints.push({ t: up.t, midi: null, tier: "silent" });
         continue;
       }
-      while (nIdx < refNotes.length && refNotes[nIdx].endTime < up.t - timingWindowSec) {
+      while (nIdx < evaluableNotes.length && evaluableNotes[nIdx].endTime < up.t - timingWindowSec) {
         nIdx++;
       }
+
       let bestAbs = Infinity;
       let bestTier = "gap";
-      for (let k = nIdx; k < refNotes.length; k++) {
-        const rn = refNotes[k];
+      let insideCore = false;
+      let insideAnyNote = false;
+
+      for (let k = nIdx; k < evaluableNotes.length; k++) {
+        const rn = evaluableNotes[k];
         if (rn.startTime > up.t + timingWindowSec) break;
-        const c = Math.abs(centsBetween(up.cleanMidi, rn.midi, octaveFolded));
+        insideAnyNote = true;
+        const inThisCore = up.t >= rn.coreStart - 0.03 && up.t <= rn.coreEnd + 0.03;
+        if (!inThisCore) continue;
+        insideCore = true;
+        const evalMidi = userPlotCentered[u] !== null ? userPlotCentered[u] : up.cleanMidi;
+        const c = Math.abs(centsBetween(evalMidi, rn.midi, octaveFolded));
         if (c < bestAbs) {
           bestAbs = c;
           bestTier = c <= inTuneCents ? "good" : c <= closeCents ? "close" : "off";
         }
       }
-      userPlotPoints.push({ t: up.t, midi: up.cleanMidi, tier: bestTier });
+
+      userPlotPoints.push({
+        t: up.t,
+        midi: up.cleanMidi,
+        tier: insideCore ? bestTier : (insideAnyNote ? "edge" : "gap")
+      });
     }
 
     const scored = frameResults.filter((f) => f.cents !== null);
@@ -692,11 +896,20 @@
     const medianAbsErr = scored.length > 0 ? Math.round(median(scored.map((f) => Math.abs(f.cents)))) : null;
     const medianBias = scored.length > 0 ? Math.round(median(scored.map((f) => f.cents))) : null;
 
-    // Group scored MIDI notes into phrases separated by > pauseGapSec
+    const skippedShortNotes = scoredNotes.filter((n) => n.isPassingNote).length;
+    const slowScoopCount = scoredNotes.filter((n) => n.hasSlowScoop).length;
+    const holdDriftCount = scoredNotes.filter((n) => n.hasHoldDrift).length;
+
+    // Group MIDI notes into phrases separated by > pauseGapSec
     const phrases = [];
     let pNotes = [];
     const finalizePhrase = () => {
       if (pNotes.length === 0) return;
+      const evalInPhrase = pNotes.filter((n) => !n.isPassingNote);
+      if (evalInPhrase.length === 0) {
+        pNotes = [];
+        return;
+      }
       const startTime = pNotes[0].startTime;
       const endTime = pNotes[pNotes.length - 1].endTime;
       const pFrames = frameResults.filter((f) => f.t >= startTime - 0.001 && f.t <= endTime + 0.001);
@@ -705,13 +918,24 @@
       const pPct = pScored.length > 0 ? Math.round((pGood / pScored.length) * 100) : 0;
       const pMedAbs = pScored.length > 0 ? Math.round(median(pScored.map((f) => Math.abs(f.cents)))) : null;
       const pBias = pScored.length > 0 ? Math.round(median(pScored.map((f) => f.cents))) : null;
-      const minMidi = Math.min(...pNotes.map((n) => n.midi));
-      const maxMidi = Math.max(...pNotes.map((n) => n.midi));
+      const minMidi = Math.min(...evalInPhrase.map((n) => n.midi));
+      const maxMidi = Math.max(...evalInPhrase.map((n) => n.midi));
 
-      let worst = null;
-      for (const f of pScored) {
-        if (!worst || Math.abs(f.cents) > Math.abs(worst.cents)) worst = f;
+      // Worst evaluable note by steady-state core error (not a random transition spike!)
+      let worstNote = null;
+      for (const n of evalInPhrase) {
+        if (n.medianCents === null) continue;
+        if (!worstNote || Math.abs(n.medianCents) > Math.abs(worstNote.medianCents)) worstNote = n;
       }
+      const worstPoint = worstNote
+        ? { refMidi: worstNote.midi, cents: worstNote.medianCents, t: worstNote.startTime }
+        : null;
+
+      const phraseScoops = evalInPhrase.filter((n) => n.hasSlowScoop);
+      const phraseDrifts = evalInPhrase.filter((n) => n.hasHoldDrift);
+      const worstDriftNote = phraseDrifts.length > 0
+        ? phraseDrifts.sort((a, b) => Math.abs(b.driftCents) - Math.abs(a.driftCents))[0]
+        : null;
 
       phrases.push({
         index: phrases.length + 1,
@@ -724,8 +948,13 @@
         medianBias: pBias,
         minMidi,
         maxMidi,
-        worstPoint: worst,
-        noteCount: pNotes.length
+        worstPoint,
+        noteCount: evalInPhrase.length,
+        slowScoopCount: phraseScoops.length,
+        holdDriftCount: phraseDrifts.length,
+        worstDriftNote: worstDriftNote
+          ? { noteName: worstDriftNote.noteName, driftCents: worstDriftNote.driftCents }
+          : null
       });
       pNotes = [];
     };
@@ -750,6 +979,10 @@
       refVoicedFrames: refVoicedCount,
       medianAbsErr,
       medianBias,
+      evaluatedNotes: evaluableNotes.length,
+      skippedShortNotes,
+      slowScoopCount,
+      holdDriftCount,
       frameResults,
       scoredNotes,
       userPlotPoints,
