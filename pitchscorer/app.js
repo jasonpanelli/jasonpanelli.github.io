@@ -40,9 +40,13 @@
   let activePlaybackSources = [];
   let activeAudioElements = [];
   let isPlayingSelection = false;
+  let isLoopPlaying = false;
+  let playheadRaf = null;
   let isLiveRecording = false;
   let liveTimers = [];
   let liveSpeed = 1.0;
+  let selectedSpeed = 1.0;
+  let activeSectionId = null;
 
   // --- Storage ---
   function loadSettings() {
@@ -137,11 +141,18 @@
     activeAudioElements = [];
     liveTimers.forEach((t) => clearTimeout(t));
     liveTimers = [];
+    if (playheadRaf) {
+      cancelAnimationFrame(playheadRaf);
+      playheadRaf = null;
+    }
+    const ph = document.getElementById("timeline-playhead");
+    if (ph) ph.classList.add("hidden");
     isPlayingSelection = false;
+    isLoopPlaying = false;
     const playBtn = document.getElementById("play-window-btn");
     if (playBtn) playBtn.textContent = "▶ Play Selection";
     const prevBtn = document.getElementById("live-preview-btn");
-    if (prevBtn) prevBtn.textContent = "▶ Preview Section";
+    if (prevBtn) prevBtn.textContent = "▶ Play Loop";
   }
 
   // --- File Decoding & Pitch Extraction ---
@@ -203,16 +214,26 @@
         drop.classList.add("is-loaded");
         label.textContent = `✓ ${file.name}`;
         const voicedCount = refPoints.filter((p) => (p.smoothMidi ?? p.midi) !== null).length;
-        meta.textContent = `${formatTime(refDuration)} · ${voicedCount} voiced frames ready`;
+        meta.textContent = `${formatTime(refDuration)} · ${voicedCount} voiced frames (cached locally)`;
         document.getElementById("export-ref-btn").classList.remove("hidden");
+
+        if (window.PitchAudioCache) {
+          window.PitchAudioCache.saveTrack("ref", {
+            name: file.name,
+            blob: file,
+            duration: refDuration,
+            points: refPoints
+          });
+        }
       }
 
       // Auto-populate sensible Live Mode section window
       const endInput = document.getElementById("loop-end-input");
       if (Number(endInput.value) > refDuration || Number(endInput.value) === 15) {
         endInput.value = String(Math.min(15, Math.max(4, Math.floor(refDuration))));
-        updateSectionDurationLabel();
       }
+      updateSectionDurationLabel();
+      renderSavedSections();
       updateLiveButtonsState();
 
       if (userPoints) {
@@ -282,8 +303,17 @@
       const drop = document.getElementById("inst-drop");
       drop.classList.add("is-loaded");
       document.getElementById("inst-file-label").textContent = `✓ ${file.name}`;
-      document.getElementById("inst-file-meta").textContent = `${formatTime(instAudioBuffer.duration)} loaded`;
+      document.getElementById("inst-file-meta").textContent = `${formatTime(instAudioBuffer.duration)} (cached locally)`;
       document.getElementById("mix-inst-chk").checked = true;
+
+      if (window.PitchAudioCache) {
+        window.PitchAudioCache.saveTrack("inst", {
+          name: file.name,
+          blob: file,
+          duration: instAudioBuffer.duration
+        });
+      }
+      updateSectionDurationLabel();
       updateLiveButtonsState();
     } catch (err) {
       showError(`Could not decode instrumental file: ${err.message || err}`);
@@ -665,9 +695,17 @@
     liveTimers.push(endTimer);
   }
 
-  // --- Live Mic Loop Mode ---
+  // --- Live Mic Loop & Section Practice Mode ---
+  function getTotalSongDuration() {
+    return Math.max(
+      refDuration || 0,
+      instAudioBuffer ? instAudioBuffer.duration : 0,
+      Number(document.getElementById("loop-end-input").value) || 15
+    );
+  }
+
   function updateLiveButtonsState() {
-    const hasBacking = Boolean(instAudioBuffer || refAudioBuffer);
+    const hasBacking = Boolean(instAudioBuffer || refAudioBuffer || instFileUrl || refFileUrl);
     document.getElementById("live-preview-btn").disabled = !hasBacking;
     document.getElementById("live-record-btn").disabled = !(hasBacking || refPoints);
   }
@@ -676,14 +714,183 @@
     const s = Math.max(0, Number(document.getElementById("loop-start-input").value) || 0);
     const e = Math.max(s + 1, Number(document.getElementById("loop-end-input").value) || s + 10);
     document.getElementById("section-dur-label").textContent = `${formatTime(s)} → ${formatTime(e)} (${(e - s).toFixed(1)}s)`;
+
+    const total = Math.max(1, getTotalSongDuration());
+    const win = document.getElementById("timeline-window");
+    if (win) {
+      const leftPct = Math.min(100, (s / total) * 100);
+      const widthPct = Math.max(2, Math.min(100 - leftPct, ((e - s) / total) * 100));
+      win.style.left = `${leftPct}%`;
+      win.style.width = `${widthPct}%`;
+    }
+  }
+
+  function renderSavedSections() {
+    const list = document.getElementById("saved-sections-list");
+    const countLabel = document.getElementById("sections-count-label");
+    const tlLayer = document.getElementById("timeline-sections-layer");
+    if (!list || !window.StudioState) return;
+
+    const songTitle = refName || "Risk It All";
+    const sections = window.StudioState.getSongSections(songTitle);
+    countLabel.textContent = `${sections.length} saved`;
+    list.innerHTML = "";
+    if (tlLayer) tlLayer.innerHTML = "";
+
+    const total = Math.max(1, getTotalSongDuration());
+    if (sections.length === 0) {
+      list.innerHTML = `<span class="card-sub">No sections saved yet — set Start/End above and save Verse, Chorus, or Bridge!</span>`;
+      return;
+    }
+
+    sections.forEach((sec) => {
+      const chip = document.createElement("div");
+      chip.className = `section-chip${activeSectionId === sec.id ? " is-active" : ""}`;
+
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.style.background = "none";
+      selectBtn.style.border = "none";
+      selectBtn.textContent = `${sec.name} (${formatTime(sec.startSec)}–${formatTime(sec.endSec)})`;
+      selectBtn.addEventListener("click", () => {
+        activeSectionId = sec.id;
+        document.getElementById("loop-start-input").value = String(sec.startSec);
+        document.getElementById("loop-end-input").value = String(sec.endSec);
+        updateSectionDurationLabel();
+        renderSavedSections();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "section-chip-del";
+      delBtn.setAttribute("aria-label", `Delete ${sec.name}`);
+      delBtn.textContent = "✕";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.StudioState.deleteSongSection(songTitle, sec.id);
+        if (activeSectionId === sec.id) activeSectionId = null;
+        renderSavedSections();
+      });
+
+      chip.appendChild(selectBtn);
+      chip.appendChild(delBtn);
+      list.appendChild(chip);
+
+      if (tlLayer) {
+        const mark = document.createElement("div");
+        mark.className = "tl-sec-mark";
+        mark.style.left = `${Math.min(100, (sec.startSec / total) * 100)}%`;
+        mark.style.width = `${Math.max(1.5, ((sec.endSec - sec.startSec) / total) * 100)}%`;
+        tlLayer.appendChild(mark);
+      }
+    });
   }
 
   function getLiveLoopBounds() {
     const startSec = Math.max(0, Number(document.getElementById("loop-start-input").value) || 0);
     const endSec = Math.max(startSec + 1, Number(document.getElementById("loop-end-input").value) || startSec + 15);
-    const speed = Number(document.getElementById("live-speed-select").value) || 1;
+    const speed = selectedSpeed || 1;
     const blend = Number(document.getElementById("vocal-blend-slider").value) / 100;
     return { startSec, endSec, durSec: endSec - startSec, speed, blend };
+  }
+
+  function animatePlayhead(startSec, durSec, speed) {
+    const ph = document.getElementById("timeline-playhead");
+    if (!ph) return;
+    const total = Math.max(1, getTotalSongDuration());
+    const wallStart = performance.now();
+    ph.classList.remove("hidden");
+
+    const tick = () => {
+      if (!isLoopPlaying && !isLiveRecording) {
+        ph.classList.add("hidden");
+        return;
+      }
+      const elapsedSongSec = ((performance.now() - wallStart) / 1000) * speed;
+      const curSongSec = Math.min(startSec + durSec, startSec + elapsedSongSec);
+      ph.style.left = `${Math.min(100, (curSongSec / total) * 100)}%`;
+      playheadRaf = requestAnimationFrame(tick);
+    };
+    playheadRaf = requestAnimationFrame(tick);
+  }
+
+  function startPreviewLoopCycle() {
+    const { startSec, durSec, speed, blend } = getLiveLoopBounds();
+    const repeat = document.getElementById("repeat-loop-chk").checked;
+    playBackingSection(startSec, durSec, speed, blend);
+    animatePlayhead(startSec, durSec, speed);
+
+    const realMs = (durSec / speed) * 1000;
+    const t = setTimeout(() => {
+      if (!isLoopPlaying) return;
+      // Cleanly stop previous audio elements before next iteration
+      activePlaybackSources.forEach((s) => { try { s.stop(); } catch {} });
+      activePlaybackSources = [];
+      activeAudioElements.forEach((el) => { try { el.pause(); } catch {} });
+      activeAudioElements = [];
+      if (playheadRaf) { cancelAnimationFrame(playheadRaf); playheadRaf = null; }
+
+      if (repeat) {
+        startPreviewLoopCycle();
+      } else {
+        stopPlayback();
+      }
+    }, realMs + 80);
+    liveTimers.push(t);
+  }
+
+  async function restoreCachedTracks() {
+    if (!window.PitchAudioCache) return;
+    try {
+      const cachedRef = await window.PitchAudioCache.loadTrack("ref");
+      if (cachedRef && cachedRef.points && cachedRef.points.length > 0) {
+        refPoints = cachedRef.points;
+        refDuration = cachedRef.duration || refPoints[refPoints.length - 1].t;
+        refName = cachedRef.name || "Cached Reference";
+        if (cachedRef.blob) {
+          if (refFileUrl) URL.revokeObjectURL(refFileUrl);
+          refFileUrl = URL.createObjectURL(cachedRef.blob);
+          decodeAudioFile(cachedRef.blob).then((buf) => {
+            refAudioBuffer = buf;
+            updateLiveButtonsState();
+          }).catch(() => {});
+        }
+        const drop = document.getElementById("ref-drop");
+        drop.classList.add("is-loaded");
+        document.getElementById("ref-file-label").textContent = `✓ ${refName}`;
+        document.getElementById("ref-file-meta").textContent =
+          `${formatTime(refDuration)} · restored from local cache`;
+        document.getElementById("export-ref-btn").classList.remove("hidden");
+      }
+
+      const cachedInst = await window.PitchAudioCache.loadTrack("inst");
+      if (cachedInst && cachedInst.blob) {
+        if (instFileUrl) URL.revokeObjectURL(instFileUrl);
+        instFileUrl = URL.createObjectURL(cachedInst.blob);
+        document.getElementById("inst-drop").classList.add("is-loaded");
+        document.getElementById("inst-file-label").textContent = `✓ ${cachedInst.name}`;
+        document.getElementById("inst-file-meta").textContent =
+          `${formatTime(cachedInst.duration || 0)} · restored from local cache`;
+        document.getElementById("mix-inst-chk").checked = true;
+        decodeAudioFile(cachedInst.blob).then((buf) => {
+          instAudioBuffer = buf;
+          updateSectionDurationLabel();
+          updateLiveButtonsState();
+        }).catch(() => {});
+      }
+
+      const restoredDur = Math.max(refDuration || 0, cachedInst && cachedInst.duration ? cachedInst.duration : 0);
+      const endInput = document.getElementById("loop-end-input");
+      if (restoredDur > 0 && Number(endInput.value) > restoredDur) {
+        endInput.value = String(Math.min(15, Math.max(1, Number(restoredDur.toFixed(1)))));
+      }
+
+      updateSectionDurationLabel();
+      renderSavedSections();
+      updateLiveButtonsState();
+    } catch {
+      // Ignore cache read errors
+    }
   }
 
   function playBackingSection(startSec, durSec, speed, blend) {
@@ -943,26 +1150,111 @@
 
     document.getElementById("export-ref-btn").addEventListener("click", exportRefPitchJson);
 
-    // Live Mode Controls
+    // Google Drive Link Fetchers (via private Apps Script)
+    const driveLinks = window.StudioState ? window.StudioState.loadState().song.driveLinks : { ref: "", inst: "" };
+    if (driveLinks.ref) document.getElementById("ref-drive-input").value = driveLinks.ref;
+    if (driveLinks.inst) document.getElementById("inst-drive-input").value = driveLinks.inst;
+
+    document.getElementById("ref-drive-btn").addEventListener("click", async () => {
+      const url = document.getElementById("ref-drive-input").value.trim();
+      if (!url || !window.StudioState) return;
+      const btn = document.getElementById("ref-drive-btn");
+      btn.disabled = true;
+      btn.textContent = "Fetching…";
+      showError("");
+      try {
+        window.StudioState.saveDriveLinks({ ref: url });
+        const file = await window.StudioState.fetchDriveAudioViaAppsScript(url);
+        await handleRefFile(file);
+      } catch (err) {
+        showError(`Google Drive fetch failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Fetch";
+      }
+    });
+
+    document.getElementById("inst-drive-btn").addEventListener("click", async () => {
+      const url = document.getElementById("inst-drive-input").value.trim();
+      if (!url || !window.StudioState) return;
+      const btn = document.getElementById("inst-drive-btn");
+      btn.disabled = true;
+      btn.textContent = "Fetching…";
+      showError("");
+      try {
+        window.StudioState.saveDriveLinks({ inst: url });
+        const file = await window.StudioState.fetchDriveAudioViaAppsScript(url);
+        await handleInstFile(file);
+      } catch (err) {
+        showError(`Google Drive fetch failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Fetch";
+      }
+    });
+
+    // Live Mode & Section Looper Controls
     document.getElementById("vocal-blend-slider").addEventListener("input", (e) => {
       const v = Number(e.target.value);
       document.getElementById("blend-val-label").textContent =
         v === 0 ? "0% (Instrumental Only)" : v === 100 ? "100% (Full Reference)" : `${v}% Reference Blend`;
     });
-    document.getElementById("loop-start-input").addEventListener("input", updateSectionDurationLabel);
-    document.getElementById("loop-end-input").addEventListener("input", updateSectionDurationLabel);
+    document.getElementById("loop-start-input").addEventListener("input", () => {
+      activeSectionId = null;
+      updateSectionDurationLabel();
+      renderSavedSections();
+    });
+    document.getElementById("loop-end-input").addEventListener("input", () => {
+      activeSectionId = null;
+      updateSectionDurationLabel();
+      renderSavedSections();
+    });
+
+    // Interactive Timeline click jumps loop window start (keeping window width)
+    document.getElementById("section-timeline").addEventListener("click", (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const total = getTotalSongDuration();
+      const { durSec } = getLiveLoopBounds();
+      const newStart = Math.max(0, Math.min(total - 1, Math.round(frac * total * 2) / 2));
+      const newEnd = Math.min(total, Number((newStart + durSec).toFixed(1)));
+      document.getElementById("loop-start-input").value = String(newStart);
+      document.getElementById("loop-end-input").value = String(Math.max(newStart + 1, newEnd));
+      activeSectionId = null;
+      updateSectionDurationLabel();
+      renderSavedSections();
+    });
+
+    // Named Sections Save
+    document.getElementById("save-section-btn").addEventListener("click", () => {
+      if (!window.StudioState) return;
+      const input = document.getElementById("section-name-input");
+      const name = input.value.trim() || `Section ${window.StudioState.getSongSections(refName || "Risk It All").length + 1}`;
+      const { startSec, endSec } = getLiveLoopBounds();
+      window.StudioState.saveSongSection(refName || "Risk It All", { name, startSec, endSec });
+      input.value = "";
+      renderSavedSections();
+    });
+
+    // 60%–100% Speed Strip
+    document.querySelectorAll("#live-speed-control .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        selectedSpeed = Number(b.dataset.speed) || 1;
+        document.getElementById("speed-val-label").textContent = `${Math.round(selectedSpeed * 100)}%`;
+        document.querySelectorAll("#live-speed-control .seg-btn").forEach((x) => {
+          x.classList.toggle("active", Number(x.dataset.speed) === selectedSpeed);
+        });
+      });
+    });
 
     document.getElementById("live-preview-btn").addEventListener("click", () => {
-      if (isPlayingSelection) {
+      if (isLoopPlaying || isPlayingSelection) {
         stopPlayback();
         return;
       }
-      const { startSec, durSec, speed, blend } = getLiveLoopBounds();
-      isPlayingSelection = true;
-      document.getElementById("live-preview-btn").textContent = "■ Stop Preview";
-      playBackingSection(startSec, durSec, speed, blend);
-      const t = setTimeout(() => stopPlayback(), (durSec / speed) * 1000 + 150);
-      liveTimers.push(t);
+      isLoopPlaying = true;
+      document.getElementById("live-preview-btn").textContent = "■ Stop Loop";
+      startPreviewLoopCycle();
     });
     document.getElementById("live-record-btn").addEventListener("click", toggleLiveRecord);
 
@@ -1080,6 +1372,13 @@
       settings.blindLive = e.target.checked;
       saveSettings();
     });
+    document.getElementById("clear-cache-btn").addEventListener("click", async () => {
+      if (window.PitchAudioCache) await window.PitchAudioCache.clearAllTracks();
+      const btn = document.getElementById("clear-cache-btn");
+      btn.textContent = "✓ Cache Cleared";
+      setTimeout(() => { btn.textContent = "Clear Cached Audio"; }, 1800);
+    });
+
     document.getElementById("set-latency-slider").addEventListener("input", (e) => {
       settings.latencyMs = Number(e.target.value);
       document.getElementById("set-latency-label").textContent = `${settings.latencyMs} ms`;
@@ -1090,6 +1389,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
     updateSectionDurationLabel();
+    renderSavedSections();
     updateLiveButtonsState();
+    restoreCachedTracks();
   });
 })();

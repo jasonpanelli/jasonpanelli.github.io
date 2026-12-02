@@ -38,6 +38,29 @@ function doGet(e) {
     if (SYNC_TOKEN && token !== SYNC_TOKEN) {
       return jsonOut({ error: "Invalid sync passphrase." });
     }
+    const action = (e && e.parameter && e.parameter.action) || "pull";
+
+    // Optional: proxy a private Google Drive audio file (up to ~22 MB, e.g. .m4a / .mp3)
+    if (action === "driveFile") {
+      const fileId = (e.parameter.id || "").trim();
+      if (!fileId) return jsonOut({ error: "Missing Google Drive file ID." });
+      const file = DriveApp.getFileById(fileId);
+      const sizeBytes = file.getSize();
+      if (sizeBytes > 22 * 1024 * 1024) {
+        const mb = (sizeBytes / (1024 * 1024)).toFixed(1);
+        return jsonOut({
+          error: `File is ${mb} MB (Apps Script limit is ~22 MB). Convert to .m4a/.mp3 (~5 MB) in Logic Pro, or pick it directly via Files/Finder.`
+        });
+      }
+      const blob = file.getBlob();
+      return jsonOut({
+        ok: true,
+        name: file.getName(),
+        mimeType: blob.getContentType() || "audio/mpeg",
+        base64: Utilities.base64Encode(blob.getBytes())
+      });
+    }
+
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const stateSheet = getOrCreateSheet(ss, "State", ["Key", "UpdatedAt", "JSON"]);
     const raw = stateSheet.getRange("C2").getValue();

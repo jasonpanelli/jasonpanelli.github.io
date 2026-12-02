@@ -114,6 +114,8 @@
         activeSongName: "Risk It All",
         phraseBest: {},     // songKey -> { phraseIndex: { bestPct, startTime, endTime, crossesBridge } }
         fullBest: {},       // songKey -> bestPct
+        sections: {},       // songKey -> [{ id, name, startSec, endSec }]
+        driveLinks: { ref: "", inst: "" }, // Stored locally + in your private Sheet only
         campaign: Array(SONG_CAMPAIGN_STEPS.length).fill(false)
       }
     };
@@ -145,6 +147,10 @@
           activeSongName: parsed.song?.activeSongName || "Risk It All",
           phraseBest: parsed.song?.phraseBest && typeof parsed.song.phraseBest === "object" ? parsed.song.phraseBest : {},
           fullBest: parsed.song?.fullBest && typeof parsed.song.fullBest === "object" ? parsed.song.fullBest : {},
+          sections: parsed.song?.sections && typeof parsed.song.sections === "object" ? parsed.song.sections : {},
+          driveLinks: parsed.song?.driveLinks && typeof parsed.song.driveLinks === "object"
+            ? { ref: String(parsed.song.driveLinks.ref || ""), inst: String(parsed.song.driveLinks.inst || "") }
+            : { ref: "", inst: "" },
           campaign: Array.isArray(parsed.song?.campaign) && parsed.song.campaign.length === SONG_CAMPAIGN_STEPS.length
             ? parsed.song.campaign.map(Boolean)
             : base.song.campaign
@@ -414,6 +420,81 @@
     const st = loadState();
     const songKey = normalizeSongKey(songName);
     return st.song.phraseBest[songKey] || {};
+  }
+
+  function getSongSections(songName) {
+    const st = loadState();
+    const songKey = normalizeSongKey(songName);
+    return Array.isArray(st.song.sections[songKey]) ? st.song.sections[songKey] : [];
+  }
+
+  function saveSongSection(songName, { name, startSec, endSec }) {
+    const st = loadState();
+    const songKey = normalizeSongKey(songName);
+    if (!Array.isArray(st.song.sections[songKey])) st.song.sections[songKey] = [];
+    const entry = {
+      id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: (name || "Section").trim().slice(0, 32),
+      startSec: Number(startSec.toFixed(1)),
+      endSec: Number(endSec.toFixed(1))
+    };
+    st.song.sections[songKey].push(entry);
+    st.song.sections[songKey].sort((a, b) => a.startSec - b.startSec);
+    saveState(st, { triggerAutoSync: true });
+    return st.song.sections[songKey];
+  }
+
+  function deleteSongSection(songName, sectionId) {
+    const st = loadState();
+    const songKey = normalizeSongKey(songName);
+    if (Array.isArray(st.song.sections[songKey])) {
+      st.song.sections[songKey] = st.song.sections[songKey].filter((s) => s.id !== sectionId);
+      saveState(st, { triggerAutoSync: true });
+    }
+    return st.song.sections[songKey] || [];
+  }
+
+  function saveDriveLinks({ ref, inst }) {
+    const st = loadState();
+    if (ref !== undefined) st.song.driveLinks.ref = String(ref).trim();
+    if (inst !== undefined) st.song.driveLinks.inst = String(inst).trim();
+    saveState(st, { triggerAutoSync: true });
+    return st.song.driveLinks;
+  }
+
+  function extractDriveFileId(input) {
+    const s = (input || "").trim();
+    if (!s) return null;
+    const m1 = s.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (m1) return m1[1];
+    const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+    if (m2) return m2[1];
+    if (/^[a-zA-Z0-9_-]{20,}$/.test(s)) return s;
+    return null;
+  }
+
+  async function fetchDriveAudioViaAppsScript(driveLinkOrId) {
+    const cfg = loadSyncConfig();
+    if (!cfg.url) {
+      throw new Error("Configure your Google Apps Script URL in Studio Hub -> Cloud Sync first.");
+    }
+    const fileId = extractDriveFileId(driveLinkOrId);
+    if (!fileId) {
+      throw new Error("Could not find a valid Google Drive file ID in that link.");
+    }
+    const sep = cfg.url.includes("?") ? "&" : "?";
+    const url = `${cfg.url}${sep}action=driveFile&id=${encodeURIComponent(fileId)}&token=${encodeURIComponent(cfg.token || "")}`;
+    const res = await fetch(url, { method: "GET" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data && data.error) throw new Error(data.error);
+    if (!data || !data.base64) throw new Error("Apps Script did not return audio data. Make sure you redeployed the updated studio/apps-script-sync.gs!");
+
+    const binStr = atob(data.base64);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+    const blob = new Blob([bytes], { type: data.mimeType || "audio/mpeg" });
+    return new File([blob], data.name || `drive_${fileId.slice(0, 6)}.m4a`, { type: blob.type });
   }
 
   function toggleCampaignStep(idx) {
@@ -826,6 +907,12 @@
     getGhostRun,
     recordSongScore,
     getSongPhraseMap,
+    getSongSections,
+    saveSongSection,
+    deleteSongSection,
+    saveDriveLinks,
+    extractDriveFileId,
+    fetchDriveAudioViaAppsScript,
     toggleCampaignStep,
     loadSyncConfig,
     saveSyncConfig,

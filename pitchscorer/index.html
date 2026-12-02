@@ -7,9 +7,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Song Pitch Scorer</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="../shared/pitch-engine.js"></script>
-  <script src="../shared/studio-state.js"></script>
+  <script src="../shared/studio-state.js?v=4"></script>
+  <script src="audio-cache.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -42,8 +43,8 @@
 
     <!-- Mode Tabs -->
     <nav class="mode-tabs" role="tablist">
-      <button type="button" class="mode-tab active" data-mode="bounce" role="tab" aria-selected="true">Logic Pro Bounce Mode</button>
-      <button type="button" class="mode-tab" data-mode="live" role="tab" aria-selected="false">Live Mic Loop Mode</button>
+      <button type="button" class="mode-tab active" data-mode="bounce" role="tab" aria-selected="true">Logic Pro Bounce</button>
+      <button type="button" class="mode-tab" data-mode="live" role="tab" aria-selected="false">Practice & Live Loop</button>
     </nav>
 
     <main class="main-content">
@@ -52,7 +53,7 @@
         <div class="card-header-row">
           <div>
             <div class="card-title">1. Reference Vocal (Ground Truth)</div>
-            <div class="card-sub">Load isolated Bruno Mars vocal once — or re-import saved pitch JSON</div>
+            <div class="card-sub">Load once — auto-cached on this device for instant offline reloads</div>
           </div>
           <div class="header-mini-actions">
             <button id="export-ref-btn" class="btn btn-ghost btn-xs hidden" type="button" title="Save extracted pitch map so you don't have to re-analyze next time">Export Pitch JSON</button>
@@ -62,10 +63,18 @@
         <div class="drop-row">
           <label class="file-drop" id="ref-drop">
             <input type="file" id="ref-file-input" accept="audio/*,.json" />
-            <span class="fd-title" id="ref-file-label">Drop Reference Vocal (.wav / .m4a / .mp3) or Pitch .json</span>
+            <span class="fd-title" id="ref-file-label">Drop Reference Vocal (.m4a / .mp3 / .wav) or Pitch .json</span>
             <span class="fd-meta" id="ref-file-meta">Not loaded</span>
           </label>
         </div>
+
+        <details class="drive-details">
+          <summary>☁️ Or load Reference Vocal from Google Drive link</summary>
+          <div class="drive-row">
+            <input id="ref-drive-input" type="url" class="num-input" placeholder="Paste drive.google.com/file/d/... link" />
+            <button id="ref-drive-btn" class="btn btn-secondary btn-xs" type="button">Fetch</button>
+          </div>
+        </details>
 
         <div id="ref-progress-wrap" class="progress-wrap hidden">
           <div class="progress-label-row">
@@ -100,22 +109,81 @@
         </div>
       </section>
 
-      <!-- MODE B: Live Mic Loop Practice -->
+      <!-- MODE B: Section Practice & Live Mic Looper -->
       <section id="panel-live" class="card hidden">
         <div class="card-header-row">
           <div>
-            <div class="card-title">2. Live Mic Practice (Use Headphones)</div>
-            <div class="card-sub">Sing along with instrumental + adjustable reference vocal blend, scored automatically</div>
+            <div class="card-title">2. Section Looper & Live Practice</div>
+            <div class="card-sub">Slow down pitch-preserved, loop sections, blend vocals, or record & score</div>
           </div>
         </div>
 
         <label class="file-drop compact" id="inst-drop">
           <input type="file" id="inst-file-input" accept="audio/*" />
-          <span class="fd-title" id="inst-file-label">Optional: Load Instrumental Stem (.wav / .m4a / .mp3)</span>
+          <span class="fd-title" id="inst-file-label">Load Instrumental Stem (.m4a / .mp3 / .wav)</span>
           <span class="fd-meta" id="inst-file-meta">Not loaded</span>
         </label>
 
+        <details class="drive-details">
+          <summary>☁️ Or load Instrumental from Google Drive link</summary>
+          <div class="drive-row">
+            <input id="inst-drive-input" type="url" class="num-input" placeholder="Paste drive.google.com/file/d/... link" />
+            <button id="inst-drive-btn" class="btn btn-secondary btn-xs" type="button">Fetch</button>
+          </div>
+        </details>
+
+        <!-- Interactive Visual Song Timeline -->
+        <div class="ctrl-block">
+          <div class="ctrl-label-row">
+            <span>Song Timeline & Active Window</span>
+            <strong id="section-dur-label">0:00 → 0:15</strong>
+          </div>
+          <div id="section-timeline" class="section-timeline" title="Tap anywhere on timeline to jump loop start">
+            <div id="timeline-window" class="timeline-window"></div>
+            <div id="timeline-sections-layer" class="timeline-sections-layer"></div>
+            <div id="timeline-playhead" class="timeline-playhead hidden"></div>
+          </div>
+          <div class="time-inputs-row cols-2">
+            <div class="time-field">
+              <label for="loop-start-input">Start (s)</label>
+              <input id="loop-start-input" type="number" min="0" step="0.5" value="0" class="num-input" />
+            </div>
+            <div class="time-field">
+              <label for="loop-end-input">End (s)</label>
+              <input id="loop-end-input" type="number" min="1" step="0.5" value="15" class="num-input" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Named Song Sections -->
+        <div class="ctrl-block">
+          <div class="ctrl-label-row">
+            <span>Named Sections (Synced)</span>
+            <span id="sections-count-label" class="card-sub">0 saved</span>
+          </div>
+          <div id="saved-sections-list" class="saved-sections-list"></div>
+          <div class="drive-row">
+            <input id="section-name-input" type="text" maxlength="28" class="num-input" placeholder="Name section (e.g. Verse 1, Chorus, Bridge)" />
+            <button id="save-section-btn" class="btn btn-secondary btn-xs" type="button">+ Save</button>
+          </div>
+        </div>
+
+        <!-- Speed (Pitch-Preserved) & Reference Vocal Blend -->
         <div class="live-controls-grid">
+          <div class="ctrl-block">
+            <div class="ctrl-label-row">
+              <span>Playback Speed (Pitch-Preserved)</span>
+              <strong id="speed-val-label">100%</strong>
+            </div>
+            <div id="live-speed-control" class="segmented-control cols-5" role="radiogroup" aria-label="Playback speed">
+              <button type="button" class="seg-btn" data-speed="0.6">60%</button>
+              <button type="button" class="seg-btn" data-speed="0.7">70%</button>
+              <button type="button" class="seg-btn" data-speed="0.8">80%</button>
+              <button type="button" class="seg-btn" data-speed="0.9">90%</button>
+              <button type="button" class="seg-btn active" data-speed="1">100%</button>
+            </div>
+          </div>
+
           <div class="ctrl-block">
             <div class="ctrl-label-row">
               <span>Reference Vocal Blend</span>
@@ -123,36 +191,15 @@
             </div>
             <input id="vocal-blend-slider" type="range" min="0" max="100" step="5" value="0" class="range-input" />
           </div>
-
-          <div class="ctrl-block">
-            <div class="ctrl-label-row">
-              <span>Section Window (Start → End)</span>
-              <strong id="section-dur-label">0:00 → 0:15</strong>
-            </div>
-            <div class="time-inputs-row">
-              <div class="time-field">
-                <label for="loop-start-input">Start (s)</label>
-                <input id="loop-start-input" type="number" min="0" step="0.5" value="0" class="num-input" />
-              </div>
-              <div class="time-field">
-                <label for="loop-end-input">End (s)</label>
-                <input id="loop-end-input" type="number" min="1" step="0.5" value="15" class="num-input" />
-              </div>
-              <div class="time-field">
-                <label for="live-speed-select">Speed</label>
-                <select id="live-speed-select" class="select-input sm">
-                  <option value="1">100%</option>
-                  <option value="0.9">90%</option>
-                  <option value="0.8">80%</option>
-                </select>
-              </div>
-            </div>
-          </div>
         </div>
 
-        <div class="action-row">
-          <button id="live-preview-btn" class="btn btn-secondary" type="button" disabled>▶ Preview Section</button>
-          <button id="live-record-btn" class="btn btn-record" type="button" disabled>● Record & Score Section</button>
+        <div class="loop-action-bar">
+          <label class="chk-pill repeat-pill">
+            <input type="checkbox" id="repeat-loop-chk" checked />
+            <span>🔁 Repeat</span>
+          </label>
+          <button id="live-preview-btn" class="btn btn-secondary" type="button" disabled>▶ Play Loop</button>
+          <button id="live-record-btn" class="btn btn-record" type="button" disabled>● Record & Score</button>
         </div>
 
         <div id="live-rec-banner" class="live-status-bar hidden">
@@ -372,13 +419,13 @@
         </div>
 
         <div class="modal-footer-row">
-          <span></span>
+          <button id="clear-cache-btn" class="btn btn-danger-ghost btn-sm" type="button">Clear Cached Audio</button>
           <button id="done-settings-btn" class="btn btn-primary btn-sm" type="button">Done</button>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

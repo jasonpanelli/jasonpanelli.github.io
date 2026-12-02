@@ -438,6 +438,143 @@ button {
   gap: 8px;
 }
 
+.time-inputs-row.cols-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* Google Drive Link Loader & Named Sections */
+.drive-details {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.drive-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.drive-row {
+  display: flex;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.drive-row .num-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.section-timeline {
+  position: relative;
+  height: 28px;
+  background: #070d1b;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.timeline-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(56, 189, 248, 0.25);
+  border-left: 2px solid #38bdf8;
+  border-right: 2px solid #38bdf8;
+  pointer-events: none;
+}
+
+.timeline-sections-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tl-sec-mark {
+  position: absolute;
+  bottom: 0;
+  height: 5px;
+  background: rgba(192, 132, 252, 0.75);
+  border-radius: 2px;
+}
+
+.timeline-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #34d399;
+  box-shadow: 0 0 6px #34d399;
+  pointer-events: none;
+}
+
+.saved-sections-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.section-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.section-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: #7dd3fc;
+}
+
+.section-chip-del {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  padding: 0 2px;
+}
+
+.section-chip-del:hover {
+  color: #fda4af;
+}
+
+.segmented-control.cols-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.loop-action-bar {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.repeat-pill {
+  padding: 0 11px;
+  border-radius: 12px;
+}
+
+@media (max-width: 420px) {
+  .loop-action-bar {
+    grid-template-columns: auto 1fr;
+  }
+  .loop-action-bar .btn-record {
+    grid-column: 1 / -1;
+  }
+}
+
 .time-field {
   display: flex;
   flex-direction: column;
