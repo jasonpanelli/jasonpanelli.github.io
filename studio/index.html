@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Studio Hub" />
   <link rel="manifest" href="manifest.json" />
   <title>Music Studio Hub</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
   <script src="../shared/studio-state.js?v=5"></script>
 </head>
 <body>
@@ -117,47 +117,94 @@
                 <circle class="aura-ring r2" cx="180" cy="100" r="56" fill="none" stroke="#c084fc" stroke-width="1.2" stroke-dasharray="3 7" />
               </g>
 
-              <!-- Cute Animated Studio Singer Mascot -->
+              <!-- Cute Animated Freddie-Inspired Rockstar Mascot (Wembley Yellow Jacket + Half-Mic Stand) -->
               <g id="mascot-group" class="mascot-group">
-                <ellipse cx="180" cy="150" rx="28" ry="6" fill="rgba(2,6,23,0.55)" />
-                <rect x="166" y="133" width="10" height="14" rx="5" fill="#1e293b" />
-                <rect x="184" y="133" width="10" height="14" rx="5" fill="#1e293b" />
-                <rect x="163" y="143" width="14" height="6" rx="3" fill="#38bdf8" />
-                <rect x="183" y="143" width="14" height="6" rx="3" fill="#38bdf8" />
-                <rect x="157" y="103" width="46" height="35" rx="14" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5" />
-                <rect x="167" y="121" width="26" height="12" rx="6" fill="#0369a1" />
-                <text x="180" y="116" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="800">♪</text>
-                <path d="M158 112 Q146 122 153 130" fill="none" stroke="#0284c7" stroke-width="9" stroke-linecap="round" />
-                <path d="M202 112 Q216 116 211 103" fill="none" stroke="#0284c7" stroke-width="9" stroke-linecap="round" />
-                <circle cx="153" cy="130" r="4.5" fill="#fde68a" />
-                <circle cx="211" cy="103" r="4.5" fill="#fde68a" />
-                <rect x="155" y="61" width="50" height="45" rx="20" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.2" />
-                <path d="M162 63 Q175 50 189 60 Q198 55 202 66 Q180 62 162 63 Z" fill="#1e293b" />
-                <path d="M152 82 C152 50, 208 50, 208 82" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round" />
-                <rect x="147" y="74" width="9" height="19" rx="4.5" fill="#0f172a" stroke="#38bdf8" stroke-width="2" />
-                <rect x="204" y="74" width="9" height="19" rx="4.5" fill="#0f172a" stroke="#38bdf8" stroke-width="2" />
-                <g class="mascot-eyes">
-                  <circle cx="170" cy="82" r="3.4" fill="#0f172a" />
-                  <circle cx="190" cy="82" r="3.4" fill="#0f172a" />
-                  <circle cx="171.2" cy="80.8" r="1.1" fill="#ffffff" />
-                  <circle cx="191.2" cy="80.8" r="1.1" fill="#ffffff" />
-                </g>
-                <ellipse cx="163" cy="88" rx="4" ry="2.2" fill="#fda4af" opacity="0.65" />
-                <ellipse cx="197" cy="88" rx="4" ry="2.2" fill="#fda4af" opacity="0.65" />
-                <g id="mascot-shades" class="hidden">
-                  <rect x="160" y="76" width="17" height="11" rx="3" fill="#090f1d" stroke="#fbbf24" stroke-width="1.6" />
-                  <rect x="183" y="76" width="17" height="11" rx="3" fill="#090f1d" stroke="#fbbf24" stroke-width="1.6" />
-                  <line x1="177" y1="81" x2="183" y2="81" stroke="#fbbf24" stroke-width="1.8" />
-                </g>
-                <path id="mouth-chill" d="M174 93 Q180 98 186 93" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" />
-                <ellipse id="mouth-sing" class="hidden" cx="180" cy="94" rx="5.5" ry="4.5" fill="#e11d48" stroke="#0f172a" stroke-width="1.6" />
+                <!-- Floor shadow -->
+                <ellipse cx="180" cy="151" rx="30" ry="6" fill="rgba(2,6,23,0.58)" />
+
+                <!-- White trousers with signature red & gold side stripes -->
+                <rect x="166" y="131" width="11" height="16" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.8" />
+                <rect x="183" y="131" width="11" height="16" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.8" />
+                <line x1="167.5" y1="133" x2="167.5" y2="144" stroke="#ef4444" stroke-width="2" stroke-linecap="round" />
+                <line x1="192.5" y1="133" x2="192.5" y2="144" stroke="#ef4444" stroke-width="2" stroke-linecap="round" />
+
+                <!-- White high-top sneakers with red stripe -->
+                <rect x="162" y="143" width="15" height="6.5" rx="3" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.8" />
+                <rect x="183" y="143" width="15" height="6.5" rx="3" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.8" />
+                <line x1="165" y1="146.5" x2="173" y2="146.5" stroke="#ef4444" stroke-width="1.6" stroke-linecap="round" />
+                <line x1="187" y1="146.5" x2="195" y2="146.5" stroke="#ef4444" stroke-width="1.6" stroke-linecap="round" />
+
+                <!-- Iconic Wembley Yellow Military Jacket over White Tank -->
+                <rect x="157" y="102" width="46" height="32" rx="11" fill="#facc15" stroke="#ca8a04" stroke-width="1.4" />
+                <!-- White tank center + gold belt buckle -->
+                <rect x="172" y="103" width="16" height="28" rx="3" fill="#f8fafc" />
+                <rect x="160" y="129" width="40" height="4.5" rx="2" fill="#1e293b" />
+                <rect x="176" y="128.5" width="8" height="5.5" rx="1.5" fill="#fbbf24" />
+                <!-- Yellow jacket military front straps & brass buckles -->
+                <line x1="163" y1="110" x2="197" y2="110" stroke="#eab308" stroke-width="3.2" stroke-linecap="round" />
+                <line x1="163" y1="118" x2="197" y2="118" stroke="#eab308" stroke-width="3.2" stroke-linecap="round" />
+                <line x1="165" y1="125" x2="195" y2="125" stroke="#eab308" stroke-width="2.6" stroke-linecap="round" />
+                <rect x="176.5" y="108.2" width="7" height="3.6" rx="1" fill="#fef08a" stroke="#a16207" stroke-width="0.8" />
+                <rect x="176.5" y="116.2" width="7" height="3.6" rx="1" fill="#fef08a" stroke="#a16207" stroke-width="0.8" />
+                <!-- Popped collar & shoulder epaulets -->
+                <path d="M167 103 L172 98 L175 103 Z" fill="#facc15" stroke="#ca8a04" stroke-width="0.9" />
+                <path d="M193 103 L188 98 L185 103 Z" fill="#facc15" stroke="#ca8a04" stroke-width="0.9" />
+                <rect x="156" y="101" width="9" height="4" rx="2" fill="#ef4444" />
+                <rect x="195" y="101" width="9" height="4" rx="2" fill="#ef4444" />
+
+                <!-- Left arm: Iconic Raised Fist ("Ayyy-oh!" stadium pose) -->
+                <path d="M158 109 Q141 101 143 78" fill="none" stroke="#facc15" stroke-width="9" stroke-linecap="round" />
+                <path d="M158 109 Q141 101 143 78" fill="none" stroke="#ca8a04" stroke-width="1.2" stroke-linecap="round" opacity="0.55" />
+                <circle cx="143" cy="74" r="5.5" fill="#fde68a" stroke="#d97706" stroke-width="0.9" />
+                <line x1="140.5" y1="73" x2="145.5" y2="73" stroke="#b45309" stroke-width="1" stroke-linecap="round" />
+
+                <!-- Right arm holding the signature bottomless Half-Mic Stand -->
+                <path d="M202 110 Q217 113 213 101" fill="none" stroke="#facc15" stroke-width="9" stroke-linecap="round" />
+                <!-- Half-mic chrome pole angled dynamically -->
                 <g class="mic-rig">
-                  <line x1="215" y1="95" x2="215" y2="152" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" />
-                  <ellipse cx="215" cy="152" rx="9" ry="2.5" fill="#475569" />
-                  <rect x="209" y="83" width="12" height="15" rx="6" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1.2" />
-                  <line x1="211" y1="88" x2="219" y2="88" stroke="#475569" stroke-width="1" />
-                  <line x1="211" y1="92" x2="219" y2="92" stroke="#475569" stroke-width="1" />
+                  <line x1="204" y1="138" x2="221" y2="88" stroke="#cbd5e1" stroke-width="3" stroke-linecap="round" />
+                  <line x1="204" y1="138" x2="221" y2="88" stroke="#f8fafc" stroke-width="1" stroke-linecap="round" opacity="0.7" />
+                  <!-- Classic silver ball microphone at top -->
+                  <circle cx="222" cy="85" r="5.5" fill="#94a3b8" stroke="#e2e8f0" stroke-width="1.2" />
+                  <line x1="217.5" y1="84.5" x2="226.5" y2="85.5" stroke="#334155" stroke-width="1.2" />
                 </g>
+                <circle cx="213" cy="101" r="4.8" fill="#fde68a" stroke="#d97706" stroke-width="0.8" />
+
+                <!-- Ears -->
+                <circle cx="156.5" cy="83" r="4.2" fill="#fde68a" stroke="#f59e0b" stroke-width="0.9" />
+                <circle cx="203.5" cy="83" r="4.2" fill="#fde68a" stroke="#f59e0b" stroke-width="0.9" />
+
+                <!-- Head -->
+                <rect x="157" y="61" width="46" height="43" rx="18" fill="#fde68a" stroke="#f59e0b" stroke-width="1.1" />
+
+                <!-- Swept-back dark 80s rockstar hair -->
+                <path d="M156 79 C155 58, 168 50, 182 51 C195 51, 205 59, 204 79 C201 70, 196 67, 190 66 C181 65, 170 67, 163 70 C159 72, 157 75, 156 79 Z" fill="#0f172a" />
+                <path d="M167 57 Q179 53 192 58" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" opacity="0.7" />
+
+                <!-- Eyes -->
+                <g class="mascot-eyes">
+                  <circle cx="171" cy="79" r="3.2" fill="#0f172a" />
+                  <circle cx="189" cy="79" r="3.2" fill="#0f172a" />
+                  <circle cx="172.1" cy="77.9" r="1.1" fill="#ffffff" />
+                  <circle cx="190.1" cy="77.9" r="1.1" fill="#ffffff" />
+                  <!-- Confident dark eyebrows -->
+                  <path d="M166 73.5 Q171 71.5 175.5 73.5" fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" />
+                  <path d="M184.5 73.5 Q189 71.5 194 73.5" fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" />
+                </g>
+
+                <!-- Headliner Aviator Shades (unlocked when all 3 rings close!) -->
+                <g id="mascot-shades" class="hidden">
+                  <path d="M161 74 H177 Q178 85 169 85 Q160 85 161 74 Z" fill="#090f1d" stroke="#fbbf24" stroke-width="1.6" />
+                  <path d="M183 74 H199 Q200 85 191 85 Q182 85 183 74 Z" fill="#090f1d" stroke="#fbbf24" stroke-width="1.6" />
+                  <line x1="177" y1="76" x2="183" y2="76" stroke="#fbbf24" stroke-width="1.8" />
+                </g>
+
+                <!-- Mouth (placed right under the mustache!) -->
+                <path id="mouth-chill" d="M174 95.5 Q180 99.5 186 95.5" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" />
+                <ellipse id="mouth-sing" class="hidden" cx="180" cy="96.5" rx="5.5" ry="4.2" fill="#e11d48" stroke="#0f172a" stroke-width="1.5" />
+
+                <!-- Iconic Bold Dark Chevron/Handlebar Mustache -->
+                <path d="M169 91.5 Q174 86.2 180 88.2 Q186 86.2 191 91.5 Q186 93.2 180 91.6 Q174 93.2 169 91.5 Z" fill="#0f172a" />
               </g>
 
               <g id="layer-notes" class="floating-notes">
@@ -441,6 +488,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

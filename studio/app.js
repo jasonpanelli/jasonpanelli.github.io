@@ -9,19 +9,19 @@
   const RING_CIRCUMFERENCE = 2 * Math.PI * 26;
 
   const QUOTES_IDLE = [
-    "“Mic check! Close one ring to light up the stage.”",
+    "“Ayyy-oh! Close one ring to light up the stadium.”",
     "“Ready when you are — let’s dial in the ear or warm up those scales.”",
     "“Just 5 minutes gets the spotlights glowing.”"
   ];
   const QUOTES_ACTIVE = [
-    "“Sounding tight! Keep those rings spinning.”",
+    "“Sounding electric! Keep those rings spinning.”",
     "“Spotlights are up — you’re building serious pitch memory.”",
     "“Let’s flip one more weak phrase or key to Gold!”"
   ];
   const QUOTES_STAR = [
-    "“ALL 3 RINGS CLOSED! Sold-out energy on stage tonight!”",
-    "“Headliner status unlocked — ear, voice, and song all dialed in!”",
-    "“Shades on. That’s how pros stack days.”"
+    "“ALL 3 RINGS CLOSED! Sold-out stadium headliner tonight!”",
+    "“Champion energy — ear, voice, and song all dialed in!”",
+    "“Aviators on. That’s how legends stack days.”"
   ];
 
   // Winding node coordinates from bottom (Stop 1) to summit (Stop 5)
@@ -265,15 +265,26 @@
     parts.push(`
       <g transform="translate(${mx - 18}, ${my - 26})">
         <g class="map-mascot-bob">
-          <ellipse cx="18" cy="40" rx="11" ry="3.2" fill="rgba(2,6,23,0.65)" />
-          <rect x="9" y="21" width="18" height="15" rx="6" fill="#0284c7" stroke="#38bdf8" stroke-width="1.2" />
-          <rect x="8" y="4" width="20" height="18" rx="8" fill="#fef3c7" stroke="#fcd34d" stroke-width="1" />
-          <path d="M6 13 C6 -1, 30 -1, 30 13" fill="none" stroke="#38bdf8" stroke-width="2.5" />
-          <rect x="4" y="10" width="4" height="8" rx="2" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2" />
-          <rect x="28" y="10" width="4" height="8" rx="2" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2" />
-          <circle cx="14" cy="13" r="1.6" fill="#0f172a" />
-          <circle cx="22" cy="13" r="1.6" fill="#0f172a" />
-          <path d="M15 17 Q18 19.5 21 17" fill="none" stroke="#0f172a" stroke-width="1.3" stroke-linecap="round" />
+          <ellipse cx="18" cy="41" rx="11" ry="3.2" fill="rgba(2,6,23,0.65)" />
+          <!-- White trousers with red stripe -->
+          <rect x="12" y="32" width="5" height="8" rx="2" fill="#f8fafc" />
+          <rect x="19" y="32" width="5" height="8" rx="2" fill="#f8fafc" />
+          <line x1="12.8" y1="33" x2="12.8" y2="39" stroke="#ef4444" stroke-width="1.2" />
+          <line x1="23.2" y1="33" x2="23.2" y2="39" stroke="#ef4444" stroke-width="1.2" />
+          <!-- Yellow Wembley jacket + raised fist + half-mic pole -->
+          <path d="M10 24 Q3 20 4 11" fill="none" stroke="#facc15" stroke-width="3.6" stroke-linecap="round" />
+          <circle cx="4" cy="9.5" r="2.2" fill="#fde68a" />
+          <rect x="9" y="21" width="18" height="13" rx="5" fill="#facc15" stroke="#ca8a04" stroke-width="1" />
+          <rect x="15" y="21.5" width="6" height="11" rx="1.2" fill="#f8fafc" />
+          <line x1="11" y1="25" x2="25" y2="25" stroke="#eab308" stroke-width="1.6" />
+          <line x1="26" y1="35" x2="32" y2="16" stroke="#cbd5e1" stroke-width="1.8" stroke-linecap="round" />
+          <circle cx="32.4" cy="15" r="2.2" fill="#94a3b8" stroke="#e2e8f0" stroke-width="0.7" />
+          <!-- Head, dark swept hair, mustache -->
+          <rect x="9" y="4" width="18" height="17" rx="7.5" fill="#fde68a" stroke="#f59e0b" stroke-width="0.9" />
+          <path d="M8.5 11 C8.5 3, 13 0.5, 18.5 1 C24 1, 27.5 4, 27.5 11 C25.5 7, 22 6.5, 18 6.5 C14 6.5, 10.5 7.5, 8.5 11 Z" fill="#0f172a" />
+          <circle cx="14.5" cy="11.5" r="1.5" fill="#0f172a" />
+          <circle cx="21.5" cy="11.5" r="1.5" fill="#0f172a" />
+          <path d="M13.5 16 Q16 13.8 18 14.8 Q20 13.8 22.5 16 Q20 16.9 18 16.1 Q16 16.9 13.5 16 Z" fill="#0f172a" />
         </g>
       </g>
     `);
