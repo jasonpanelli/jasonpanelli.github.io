@@ -7,10 +7,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Solfege Ear Trainer</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-  <script src="../shared/studio-state.js?v=4"></script>
-  <script src="fatigue.js?v=4"></script>
+  <script src="../shared/studio-state.js?v=6"></script>
+  <script src="fatigue.js?v=6"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -70,9 +70,10 @@
       </div>
     </button>
 
-    <!-- Silent Arcade Strip (Combo + Nemesis Bounty + Session Form + 3-Heart Survival) -->
+    <!-- Silent Arcade Strip (Warm-Up + Combo + Nemesis Bounty + Session Form + 3-Heart Survival) -->
     <div class="arcade-strip" id="arcade-strip">
       <div class="arcade-left">
+        <button id="warmup-toggle-btn" class="arcade-pill warmup-btn" type="button" title="Toggle guided Ear Warm-Up (unscored for n=200, counts toward daily Ear Ring)">☀️ Warm-Up</button>
         <span id="combo-pill" class="arcade-pill combo-pill hidden">🔥 0×</span>
         <span id="nemesis-pill" class="arcade-pill nemesis-pill hidden" title="Get 5 right on your top confusion pair to clear bounty">🎯 Nemesis</span>
         <button id="form-pill" class="arcade-pill form-pill hidden" type="button" title="Tap to inspect session form & fatigue curve">⏳ Form dipping</button>
@@ -84,6 +85,21 @@
 
     <!-- Main Practice Surface -->
     <main class="main-content">
+      <!-- Guided Ear Warm-Up Strip (shown while warming up; unscored for n=200) -->
+      <section id="warmup-banner" class="warmup-banner hidden" aria-live="polite">
+        <div class="warmup-top-row">
+          <div class="warmup-title-wrap">
+            <span id="warmup-phase-pill" class="warmup-phase-pill">1 · Anchor</span>
+            <span id="warmup-status-text" class="warmup-status-text">Warm-Up · Unscored for 200-trial block</span>
+          </div>
+          <button id="warmup-skip-btn" class="warmup-action-btn" type="button">Skip →</button>
+        </div>
+        <div class="warmup-bar-track" aria-hidden="true">
+          <div id="warmup-bar-fill" class="warmup-bar-fill" style="width: 0%"></div>
+        </div>
+        <div id="warmup-sub-text" class="warmup-sub-text">Anchoring do with 2-note intervals + full cadence…</div>
+      </section>
+
       <!-- Gradual Fatigue Hint (Tier 2 only, dismissible for session) -->
       <section id="fatigue-banner" class="fatigue-banner hidden" aria-live="polite">
         <div class="fatigue-banner-text" id="fatigue-banner-text"></div>
@@ -430,6 +446,14 @@
             </div>
             <input type="checkbox" id="toggle-fatigue-alerts" checked />
           </label>
+
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">Auto-start Warm-Up on fresh session</span>
+              <span class="toggle-sub">Start with a quick unscored 3-phase ramp after 30+ min away (1-tap Skip)</span>
+            </div>
+            <input type="checkbox" id="toggle-auto-warmup" checked />
+          </label>
         </div>
 
         <div class="setting-footer-actions">
@@ -440,6 +464,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

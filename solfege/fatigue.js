@@ -63,6 +63,7 @@
     const cfg = { ...DEFAULT_CONFIG, ...customConfig };
 
     let contextKey = null;
+    let effectiveWarmupTrials = cfg.warmupTrials;
     let trials = []; // { acc, adjAcc, logRt, rtMs, replays, ts }
     let frozenBaseEnd = null;
     let tier1Streak = 0;
@@ -72,8 +73,9 @@
     let lastTrialTs = null;
     let lastSnapshot = null;
 
-    function reset(newContextKey = contextKey) {
+    function reset(newContextKey = contextKey, { warmupOverride = null } = {}) {
       contextKey = newContextKey;
+      effectiveWarmupTrials = warmupOverride !== null ? warmupOverride : cfg.warmupTrials;
       trials = [];
       frozenBaseEnd = null;
       tier1Streak = 0;
@@ -83,6 +85,11 @@
       lastTrialTs = null;
       lastSnapshot = buildSnapshot();
       return lastSnapshot;
+    }
+
+    function startWarmedUp(newContextKey = contextKey) {
+      // Coming straight out of Warm-Up Mode: only skip 2 opening trials instead of 8!
+      return reset(newContextKey, { warmupOverride: 2 });
     }
 
     function setContext(newContextKey) {
@@ -115,11 +122,11 @@
 
     function buildSnapshot(evalStats = null) {
       const n = trials.length;
-      const minEval = cfg.warmupTrials + cfg.minBaseTrials + cfg.recentWindow;
+      const minEval = effectiveWarmupTrials + cfg.minBaseTrials + cfg.recentWindow;
 
       let phase = "warmup";
       let statusLabel = "Warming up";
-      if (n >= cfg.warmupTrials && n < minEval) {
+      if (n >= effectiveWarmupTrials && n < minEval) {
         phase = "building";
         statusLabel = "Building baseline";
       } else if (n >= minEval) {
@@ -142,7 +149,7 @@
         contextKey,
         n,
         minEvalTrials: minEval,
-        warmupTrials: cfg.warmupTrials,
+        warmupTrials: effectiveWarmupTrials,
         phase,
         statusLabel,
         tier,
@@ -205,7 +212,7 @@
 
       const n = trials.length;
       const W = cfg.recentWindow;
-      const warm = cfg.warmupTrials;
+      const warm = effectiveWarmupTrials;
 
       if (n < warm + cfg.minBaseTrials + W) {
         lastSnapshot = buildSnapshot(null);
@@ -333,10 +340,143 @@
       getSnapshot,
       setContext,
       reset,
+      startWarmedUp,
       dismissForSession,
       DEFAULT_CONFIG
     };
   }
 
-  return { createMonitor, DEFAULT_CONFIG };
+  // ============================================================
+  // Guided 3-Phase Ear Warm-Up Readiness Monitor
+  // Phase 1 (Anchor, trials 1-3): 2-note diatonic/stage anchors, fixed key, full cadence
+  // Phase 2 (Stretch, trials 4-6): Real stage length & pool, full cadence
+  // Phase 3 (Ready Check, trials 7+): Real stage settings; fires isReady when
+  //         stage-calibrated accuracy + low replays + settled pace align!
+  // ============================================================
+  function median(arr) {
+    if (!arr.length) return null;
+    const s = [...arr].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid];
+  }
+
+  function createWarmupMonitor({
+    anchorCount = 3,
+    stretchCount = 3,
+    minStageTrials = 6,
+    recentWindow = 6,
+    capTrials = 15,
+    maxValidRtMs = 25000
+  } = {}) {
+    let trials = []; // { acc, rtMs, replays, isStageDifficulty }
+    let stageHistAcc = null; // 0..1 or null
+
+    function reset({ stageHistoricalAcc = null } = {}) {
+      trials = [];
+      stageHistAcc = (typeof stageHistoricalAcc === "number" && isFinite(stageHistoricalAcc))
+        ? clamp(stageHistoricalAcc, 0.4, 1.0)
+        : null;
+      return getSnapshot();
+    }
+
+    function getPhaseInfo(nextTrialIdx = trials.length) {
+      if (nextTrialIdx < anchorCount) {
+        return { phase: "anchor", phaseIndex: 1, phaseLabel: "1 · Anchor" };
+      }
+      if (nextTrialIdx < anchorCount + stretchCount) {
+        return { phase: "stretch", phaseIndex: 2, phaseLabel: "2 · Stretch" };
+      }
+      return { phase: "ready_check", phaseIndex: 3, phaseLabel: "3 · Lock-In" };
+    }
+
+    function getAccTarget() {
+      if (stageHistAcc !== null) {
+        return clamp(stageHistAcc - 0.05, 0.65, 0.85);
+      }
+      return 0.80;
+    }
+
+    function recordTrial({ acc, rtMs = null, replays = 0 }) {
+      const idx = trials.length;
+      const isStageDifficulty = idx >= anchorCount;
+      const validRt = (rtMs !== null && isFinite(rtMs) && rtMs >= 0 && rtMs <= maxValidRtMs)
+        ? clamp(rtMs, 350, maxValidRtMs)
+        : null;
+      trials.push({
+        acc: clamp(Number(acc) || 0, 0, 1),
+        rtMs: validRt,
+        replays: clamp(Number(replays) || 0, 0, 4),
+        isStageDifficulty
+      });
+      return getSnapshot();
+    }
+
+    function getSnapshot() {
+      const n = trials.length;
+      const stageTrials = trials.filter((t) => t.isStageDifficulty);
+      const stageN = stageTrials.length;
+      const accTarget = getAccTarget();
+      const info = getPhaseInfo(n);
+
+      const recentSlice = stageTrials.slice(Math.max(0, stageN - recentWindow));
+      const recentAcc = recentSlice.length > 0 ? mean(recentSlice.map((t) => t.acc)) : null;
+
+      const repSlice = stageTrials.slice(Math.max(0, stageN - 5));
+      const recentAvgReplays = repSlice.length > 0 ? mean(repSlice.map((t) => t.replays)) : null;
+
+      const allValidRts = trials.map((t) => t.rtMs).filter((v) => v !== null);
+      const recentRts = stageTrials.slice(Math.max(0, stageN - 4)).map((t) => t.rtMs).filter((v) => v !== null);
+      const earlyRts = trials.slice(0, Math.min(4, trials.length)).map((t) => t.rtMs).filter((v) => v !== null);
+
+      const recentMedRtMs = recentRts.length >= 2 ? median(recentRts) : (allValidRts.length > 0 ? median(allValidRts) : null);
+      const earlyMedRtMs = earlyRts.length >= 2 ? median(earlyRts) : null;
+
+      // Pace is settled if either already crisp (<= 3.8s) or at/faster than opening warm-up pace (+15% margin)
+      const paceSettled = recentMedRtMs === null
+        || recentMedRtMs <= 3800
+        || (earlyMedRtMs !== null && recentMedRtMs <= earlyMedRtMs * 1.15);
+
+      const accMet = recentAcc !== null && recentAcc >= accTarget;
+      const fluencyMet = recentAvgReplays === null || recentAvgReplays <= 1.0;
+
+      const isReady = stageN >= minStageTrials && accMet && fluencyMet && paceSettled;
+      const isCapReached = !isReady && n >= capTrials;
+
+      // Smooth progress bar toward warm-up readiness (~9-10 trials typical)
+      const targetTypical = anchorCount + minStageTrials;
+      let progressPct = Math.min(95, Math.round((n / targetTypical) * 100));
+      if (isReady) progressPct = 100;
+
+      return {
+        n,
+        stageN,
+        minStageTrials,
+        anchorCount,
+        stretchCount,
+        capTrials,
+        phase: isReady ? "warmed_up" : info.phase,
+        phaseIndex: isReady ? 3 : info.phaseIndex,
+        phaseLabel: isReady ? "Warmed Up!" : info.phaseLabel,
+        progressPct,
+        recentAccPct: recentAcc !== null ? Math.round(recentAcc * 100) : null,
+        accTargetPct: Math.round(accTarget * 100),
+        recentMedRtSec: recentMedRtMs !== null ? Number((recentMedRtMs / 1000).toFixed(1)) : null,
+        recentAvgReplays: recentAvgReplays !== null ? Number(recentAvgReplays.toFixed(1)) : null,
+        accMet,
+        fluencyMet,
+        paceSettled,
+        isReady,
+        isCapReached
+      };
+    }
+
+    return {
+      reset,
+      recordTrial,
+      getSnapshot,
+      getPhaseInfo
+    };
+  }
+
+  return { createMonitor, createWarmupMonitor, DEFAULT_CONFIG };
 });

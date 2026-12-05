@@ -1922,3 +1922,115 @@ button {
 .slot-wrong-guess-pill:hover {
   background: rgba(251, 113, 133, 0.28);
 }
+
+/* Guided Ear Warm-Up Mode */
+.warmup-btn {
+  background: rgba(251, 191, 36, 0.11);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+  cursor: pointer;
+}
+
+.warmup-btn.is-active {
+  background: rgba(251, 191, 36, 0.22);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef3c7;
+}
+
+.warmup-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+}
+
+.warmup-banner.is-ready {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.52);
+}
+
+.warmup-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.warmup-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.warmup-phase-pill {
+  font-size: 0.69rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+.warmup-banner.is-ready .warmup-phase-pill {
+  background: rgba(52, 211, 153, 0.24);
+  color: #6ee7b7;
+}
+
+.warmup-status-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.warmup-action-btn {
+  flex-shrink: 0;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.44);
+  color: #fde68a;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.warmup-banner.is-ready .warmup-action-btn {
+  background: linear-gradient(135deg, #34d399, #10b981);
+  border-color: transparent;
+  color: #052e16;
+}
+
+.warmup-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  overflow: hidden;
+}
+
+.warmup-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fbbf24, #38bdf8);
+  transition: width 0.2s ease;
+}
+
+.warmup-banner.is-ready .warmup-bar-fill {
+  background: linear-gradient(90deg, #34d399, #38bdf8);
+}
+
+.warmup-sub-text {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+.warmup-banner.is-ready .warmup-sub-text {
+  color: #a7f3d0;
+}

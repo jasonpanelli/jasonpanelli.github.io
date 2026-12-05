@@ -11,6 +11,8 @@ const GOAL_ACCURACY = 85;
 
 const SETTINGS_STORAGE_KEY = "solfegeTrainerSettings_v2";
 const PROGRESS_STORAGE_KEY = "solfegeTrainerProgress_v1";
+const LAST_SCORED_TS_KEY = "solfegeLastScoredAt_v1";
+const AUTO_WARMUP_IDLE_MS = 30 * 60 * 1000; // 30 minutes away -> offer fresh warm-up
 
 const SOLFEGE = [
   { semitone: 0,  name: "do", degree: "1",  chromatic: false },
@@ -204,7 +206,8 @@ const DEFAULT_SETTINGS = {
   keypadMode: "allowed",    // "allowed" | "stable" | "all"
   allowRepeats: false,
   autoPlay: true,
-  fatigueAlerts: true
+  fatigueAlerts: true,
+  autoWarmup: true
 };
 
 // --- State ---
@@ -241,13 +244,78 @@ let survivalScore = 0;
 let survivalOver = false;
 let survivalLastResult = null; // { isPB, best }
 
-// --- Session Fatigue & Form Monitor ---
+// --- Session Fatigue & Guided Warm-Up Monitors ---
 const fatigueMonitor = window.SolfegeFatigueMonitor
   ? window.SolfegeFatigueMonitor.createMonitor()
   : null;
+const warmupMonitor = window.SolfegeFatigueMonitor && window.SolfegeFatigueMonitor.createWarmupMonitor
+  ? window.SolfegeFatigueMonitor.createWarmupMonitor()
+  : null;
+let warmupActive = false;
+let sequenceWarmupPhase = null; // Frozen per generated sequence ("anchor" | "stretch" | "ready_check" | null)
 let trialReadyAtMs = performance.now();
 let seqPlayCountForTrial = 0;
 let extraCadenceCountForTrial = 0;
+
+function getStageHistoricalAcc(stageId) {
+  const rec = getStageProgress(stageId);
+  if (rec.trials && rec.trials.length >= 15) {
+    return rec.trials.filter(Boolean).length / rec.trials.length;
+  }
+  if (rec.history && rec.history.length > 0) {
+    return (rec.history[0].pct || 80) / 100;
+  }
+  return null;
+}
+
+function startWarmupMode({ generate = true } = {}) {
+  if (survivalActive) {
+    survivalActive = false;
+    survivalOver = false;
+  }
+  warmupActive = true;
+  if (warmupMonitor) {
+    warmupMonitor.reset({ stageHistoricalAcc: getStageHistoricalAcc(settings.activeStageId) });
+  }
+  if (generate) {
+    generateSequence({ forceModulate: true });
+    if (settings.autoPlay && isAudioReady) {
+      playSequence({ allowAutoCadence: true });
+    }
+  }
+}
+
+function finishWarmupMode({ warmedUp = false, generate = true } = {}) {
+  const snap = warmupMonitor ? warmupMonitor.getSnapshot() : null;
+  warmupActive = false;
+  sequenceWarmupPhase = null;
+  if (fatigueMonitor) {
+    if (warmedUp || (snap && snap.n >= 6)) {
+      fatigueMonitor.startWarmedUp(getFatigueContextKey());
+    } else {
+      fatigueMonitor.reset(getFatigueContextKey());
+    }
+  }
+  if (generate) {
+    generateSequence({ forceModulate: true });
+    if (settings.autoPlay && isAudioReady) {
+      playSequence({ allowAutoCadence: true });
+    }
+  }
+}
+
+function shouldAutoStartWarmup() {
+  if (!settings.autoWarmup || !warmupMonitor) return false;
+  try {
+    const raw = localStorage.getItem(LAST_SCORED_TS_KEY);
+    if (!raw) return true; // Brand-new session
+    const lastTs = Number(raw);
+    if (!isFinite(lastTs)) return true;
+    return (Date.now() - lastTs) >= AUTO_WARMUP_IDLE_MS;
+  } catch {
+    return false;
+  }
+}
 
 function getFatigueContextKey() {
   if (settings.activeStageId !== "custom") return settings.activeStageId;
@@ -362,7 +430,8 @@ function loadSettings() {
       keypadMode: ["allowed", "stable", "all"].includes(p.keypadMode) ? p.keypadMode : "allowed",
       allowRepeats: Boolean(p.allowRepeats),
       autoPlay: p.autoPlay !== undefined ? Boolean(p.autoPlay) : true,
-      fatigueAlerts: p.fatigueAlerts !== undefined ? Boolean(p.fatigueAlerts) : true
+      fatigueAlerts: p.fatigueAlerts !== undefined ? Boolean(p.fatigueAlerts) : true,
+      autoWarmup: p.autoWarmup !== undefined ? Boolean(p.autoWarmup) : true
     };
   } catch {
     return { ...DEFAULT_SETTINGS, customOffsets: [...DEFAULT_SETTINGS.customOffsets] };
@@ -557,13 +626,20 @@ function getActiveStage() {
 }
 
 function getActiveLength() {
+  if (warmupActive && sequenceWarmupPhase === "anchor") return 2;
   const st = getActiveStage();
   return st ? st.length : settings.customLength;
 }
 
 function getActiveOffsets() {
   const st = getActiveStage();
-  return st ? st.offsets : settings.customOffsets;
+  const base = st ? st.offsets : settings.customOffsets;
+  if (warmupActive && sequenceWarmupPhase === "anchor") {
+    const majorSet = new Set(MAJOR_DEGREES);
+    const diatonic = base.filter((o) => majorSet.has(((o % 12) + 12) % 12));
+    if (diatonic.length >= 3) return diatonic;
+  }
+  return base;
 }
 
 function getAllowedPitchClasses(offsets = getActiveOffsets()) {
@@ -573,6 +649,7 @@ function getAllowedPitchClasses(offsets = getActiveOffsets()) {
 }
 
 function getBlockSize() {
+  if (warmupActive && sequenceWarmupPhase === "anchor") return Infinity; // Fixed key during 3-trial anchor phase
   if (survivalActive) return 3; // Survival shifts to a distant key every 3 trials
   if (settings.keyMode === "every1") return 1;
   if (settings.keyMode === "every5") return 5;
@@ -606,6 +683,9 @@ function getAutoFadePhase(n) {
 }
 
 function getEffectiveCadencePolicy() {
+  if (warmupActive && (sequenceWarmupPhase === "anchor" || sequenceWarmupPhase === "stretch")) {
+    return { freq: "every", type: "full" };
+  }
   if (settings.cadenceFreq === "auto") {
     const metrics = computeProgressMetrics(settings.activeStageId);
     const phase = getAutoFadePhase(metrics.n);
@@ -830,6 +910,7 @@ function computeOffsetWeights(validOffsets, stageId) {
 
 function generateSequence({ forceModulate = false, advanceBlock = false } = {}) {
   stopPlayback();
+  sequenceWarmupPhase = (warmupActive && warmupMonitor) ? warmupMonitor.getPhaseInfo().phase : null;
   ensureKeyForNewSequence(forceModulate, advanceBlock);
 
   const length = getActiveLength();
@@ -1203,6 +1284,49 @@ function handleConfirm() {
   let correctCount = 0;
   const totalTestable = length - 1;
 
+  // --- Guided Warm-Up Branch (unscored for n=200 mastery block, still fills daily Ear Ring!) ---
+  if (warmupActive && warmupMonitor) {
+    for (let i = 1; i < length; i++) {
+      const actual = getSemitoneOffset(sequence[i], rootMidi);
+      if (guesses[i] === actual) correctCount++;
+    }
+    const isPerfect = correctCount === totalTestable;
+    const noteAcc = totalTestable > 0 ? correctCount / totalTestable : (isPerfect ? 1 : 0);
+    const rtMs = Math.max(350, performance.now() - trialReadyAtMs);
+    const noteReplays = slotReplayCounts.reduce((s, c) => s + (c || 0), 0);
+    const extraSeqReplays = Math.max(0, seqPlayCountForTrial - 1);
+
+    warmupMonitor.recordTrial({
+      acc: noteAcc,
+      rtMs,
+      replays: noteReplays + extraSeqReplays + extraCadenceCountForTrial
+    });
+
+    if (isPerfect) {
+      currentCombo += 1;
+      if (navigator.vibrate) navigator.vibrate(10);
+    } else {
+      currentCombo = 0;
+    }
+
+    if (window.StudioState) {
+      window.StudioState.recordEarTrial({
+        count: 1,
+        isPerfect,
+        combo: currentCombo,
+        stageId: settings.activeStageId,
+        stageLabel: "Warm-Up",
+        goldCrown: false
+      });
+    }
+
+    renderAll();
+    return;
+  }
+
+  // Record timestamp of scored activity so auto-warm-up only triggers after 30+ min away
+  try { localStorage.setItem(LAST_SCORED_TS_KEY, String(Date.now())); } catch {}
+
   // Snapshot prior difficulty BEFORE updating offsetStats (prevents target leakage in fatigue adjustment)
   const stageAvgAcc = rec.trials.length >= 10
     ? rec.trials.filter(Boolean).length / rec.trials.length
@@ -1428,6 +1552,54 @@ function renderArcadeStrip() {
     survBtn.textContent = "❤️ Survival";
   }
 
+  // Guided Ear Warm-Up Pill & Banner
+  const warmupBtn = document.getElementById("warmup-toggle-btn");
+  const warmupBanner = document.getElementById("warmup-banner");
+  if (warmupBtn && warmupBanner) {
+    warmupBtn.classList.toggle("is-active", warmupActive);
+    warmupBtn.textContent = warmupActive ? "☀️ Warming Up" : "☀️ Warm-Up";
+
+    if (warmupActive && warmupMonitor) {
+      const ws = warmupMonitor.getSnapshot();
+      warmupBanner.classList.remove("hidden");
+      warmupBanner.classList.toggle("is-ready", ws.isReady);
+
+      const phasePill = document.getElementById("warmup-phase-pill");
+      const statusTxt = document.getElementById("warmup-status-text");
+      const skipBtn = document.getElementById("warmup-skip-btn");
+      const fillEl = document.getElementById("warmup-bar-fill");
+      const subTxt = document.getElementById("warmup-sub-text");
+
+      phasePill.textContent = ws.phaseLabel;
+      fillEl.style.width = `${ws.progressPct}%`;
+
+      if (ws.isReady) {
+        statusTxt.textContent = "✓ Ear Warmed Up!";
+        skipBtn.textContent = "Start Scored →";
+        const paceStr = ws.recentMedRtSec !== null ? ` · ${ws.recentMedRtSec}s avg` : "";
+        subTxt.textContent = `Last 6 at ${ws.recentAccPct}% (target ≥${ws.accTargetPct}%)${paceStr} — ready for your 200-trial block!`;
+      } else if (ws.isCapReached) {
+        statusTxt.textContent = `Warm-Up (${ws.n} trials done)`;
+        skipBtn.textContent = "Start Scored →";
+        subTxt.textContent = "You've done 15 warm-up trials — jump into scored practice whenever you're ready!";
+      } else {
+        statusTxt.textContent = `Unscored for 200-trial block · ${ws.n} done`;
+        skipBtn.textContent = "Skip →";
+        if (ws.phase === "anchor") {
+          subTxt.textContent = `Anchoring do with 2-note intervals + full cadence (${ws.n + 1}/${ws.anchorCount})…`;
+        } else if (ws.phase === "stretch") {
+          subTxt.textContent = "Stretching into full stage length & notes with full cadence support…";
+        } else {
+          const accPart = ws.recentAccPct !== null ? `Last ${Math.min(6, ws.stageN)}: ${ws.recentAccPct}% (goal ≥${ws.accTargetPct}%)` : "Checking steady-state accuracy & fluency…";
+          subTxt.textContent = `${accPart} · Need ${Math.max(0, ws.minStageTrials - ws.stageN)} more or steady accuracy + low replays.`;
+        }
+      }
+    } else {
+      warmupBanner.classList.add("hidden");
+      warmupBanner.classList.remove("is-ready");
+    }
+  }
+
   // Gradual Session Form & Fatigue Telemetry (silent, non-intrusive)
   const formPill = document.getElementById("form-pill");
   const fatigueBanner = document.getElementById("fatigue-banner");
@@ -1456,6 +1628,10 @@ function renderArcadeStrip() {
 }
 
 function toggleSurvivalMode() {
+  if (!survivalActive && warmupActive) {
+    warmupActive = false;
+    sequenceWarmupPhase = null;
+  }
   survivalActive = !survivalActive;
   survivalHearts = 3;
   survivalScore = 0;
@@ -1542,7 +1718,9 @@ function renderNoteCards() {
     instructionText.textContent = "Tap any note or Play Sequence to replay.";
   } else {
     const blockSize = getBlockSize();
-    if (settings.keyMode === "fixed") {
+    if (warmupActive && sequenceWarmupPhase === "anchor") {
+      keyMetaPill.textContent = "Anchor key (fixed)";
+    } else if (settings.keyMode === "fixed" || blockSize === Infinity) {
       keyMetaPill.textContent = `Key: ${NOTE_NAMES_DISPLAY[Number(settings.fixedKey)]}`;
     } else if (blockSize === 1) {
       keyMetaPill.textContent = "New key";
@@ -1998,6 +2176,9 @@ function selectStage(stageId) {
   saveSettings();
   closeStagesModal();
   if (changed) {
+    if (warmupActive && warmupMonitor) {
+      warmupMonitor.reset({ stageHistoricalAcc: getStageHistoricalAcc(stageId) });
+    }
     generateSequence({ forceModulate: true });
     if (settings.autoPlay && isAudioReady) {
       playSequence({ allowAutoCadence: true });
@@ -2417,6 +2598,8 @@ function renderSettingsModal() {
   document.getElementById("toggle-autoplay").checked = settings.autoPlay;
   const fatigueToggle = document.getElementById("toggle-fatigue-alerts");
   if (fatigueToggle) fatigueToggle.checked = settings.fatigueAlerts !== false;
+  const autoWarmToggle = document.getElementById("toggle-auto-warmup");
+  if (autoWarmToggle) autoWarmToggle.checked = settings.autoWarmup !== false;
 }
 
 function toggleAllowedDegreeInSettings(semitone) {
@@ -2669,6 +2852,24 @@ function bindEvents() {
     renderArcadeStrip();
   });
 
+  document.getElementById("toggle-auto-warmup").addEventListener("change", (e) => {
+    settings.autoWarmup = e.target.checked;
+    saveSettings();
+  });
+
+  document.getElementById("warmup-toggle-btn").addEventListener("click", () => {
+    if (warmupActive) {
+      finishWarmupMode({ warmedUp: warmupMonitor ? warmupMonitor.getSnapshot().isReady : false });
+    } else {
+      startWarmupMode({ generate: true });
+    }
+  });
+
+  document.getElementById("warmup-skip-btn").addEventListener("click", () => {
+    const isReady = warmupMonitor ? warmupMonitor.getSnapshot().isReady : false;
+    finishWarmupMode({ warmedUp: isReady });
+  });
+
   document.getElementById("form-pill").addEventListener("click", openStatsModal);
   document.getElementById("fatigue-details-btn").addEventListener("click", openStatsModal);
   document.getElementById("fatigue-dismiss-btn").addEventListener("click", () => {
@@ -2733,6 +2934,9 @@ function bindEvents() {
 // --- Bootstrap ---
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
+  if (shouldAutoStartWarmup()) {
+    startWarmupMode({ generate: false });
+  }
   generateSequence({ forceModulate: true });
   initInstrument();
 });
