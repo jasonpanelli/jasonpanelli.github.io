@@ -10,17 +10,17 @@
 
   const QUOTES_IDLE = [
     "“Ayyy-oh! Close one ring to light up the stadium.”",
-    "“Ready when you are — let’s dial in the ear or warm up those scales.”",
+    "“Ready when you are — let’s dial in your ear and internal pitch.”",
     "“Just 5 minutes gets the spotlights glowing.”"
   ];
   const QUOTES_ACTIVE = [
     "“Sounding electric! Keep those rings spinning.”",
     "“Spotlights are up — you’re building serious pitch memory.”",
-    "“Let’s flip one more weak phrase or key to Gold!”"
+    "“Stack a quick Delayed Echo or Sight-Sing set while your ear is warm!”"
   ];
   const QUOTES_STAR = [
     "“ALL 3 RINGS CLOSED! Sold-out stadium headliner tonight!”",
-    "“Champion energy — ear, voice, and song all dialed in!”",
+    "“Champion energy — Ear, Echo, and Sight-Singing all locked in!”",
     "“Aviators on. That’s how legends stack days.”"
   ];
 
@@ -44,14 +44,6 @@
   }
 
   function pickNextMission(snap) {
-    if (snap.song.worstPhrase) {
-      const p = snap.song.worstPhrase;
-      return {
-        href: "../pitchscorer/",
-        title: `Flip Phrase ${p.index}${p.crossesBridge ? " (Bridge)" : ""} on ${snap.song.activeSongName}`,
-        sub: `Currently ${p.bestPct}% — loop it in Live Mode and push it past 85%!`
-      };
-    }
     if (snap.ear.closestMission && snap.ear.closestMission.n > 0 && snap.ear.closestMission.remaining <= 60) {
       const m = snap.ear.closestMission;
       return {
@@ -70,19 +62,24 @@
           : "All active stages cleared — sharpen with Survival Mode!"
       };
     }
-    if (snap.rings.voice.pct < 100) {
-      const rem = snap.rings.voice.target - snap.rings.voice.current;
+    if (snap.rings.echo.pct < 100) {
+      const rem = snap.rings.echo.target - snap.rings.echo.current;
       return {
-        href: "../sightsing/",
-        title: `Close your Singing Ring (${rem} unit${rem === 1 ? "" : "s"} left)`,
-        sub: `Sing 5 sight-singing sequences or a Vocal Lab scale drill (${snap.vocal.passedKeys}/${snap.vocal.totalKeys} keys passed)`
+        href: "../sightsing/?mode=echo",
+        title: `Close your Delayed Echo Ring (${rem} left)`,
+        sub: snap.echo && snap.echo.closestMission
+          ? `Hold the phrase silently, then sing it back · Stage ${snap.echo.closestMission.stageNum}`
+          : "Hear → silent hold → sing back to lock in audiation"
       };
     }
-    if (snap.rings.song.pct < 100) {
+    if (snap.rings.sight.pct < 100) {
+      const rem = snap.rings.sight.target - snap.rings.sight.current;
       return {
-        href: "../pitchscorer/",
-        title: `Score a take of ${snap.song.activeSongName}`,
-        sub: `${snap.song.campaignDone}/${snap.song.campaignTotal} campaign milestones cleared`
+        href: "../sightsing/?mode=sight",
+        title: `Close your Sight-Sing Ring (${rem} left)`,
+        sub: snap.sightSing && snap.sightSing.closestMission
+          ? `Blind solfege → voice recall · Stage ${snap.sightSing.closestMission.stageNum}`
+          : "Keep building pure label → internal pitch recall"
       };
     }
     return {
@@ -108,9 +105,11 @@
 
     const stageCard = document.getElementById("stage-card");
     const isStar = snap.closedRings === 3;
+    const echoLvl = snap.echo ? snap.echo.stageLevel : 0;
+    const sightLvl = snap.sightSing ? snap.sightSing.stageLevel : 0;
     stageCard.dataset.earLvl = String(snap.ear.stageLevel);
-    stageCard.dataset.voiceLvl = String(snap.vocal.stageLevel);
-    stageCard.dataset.crowdLvl = String(snap.song.crowdLevel);
+    stageCard.dataset.voiceLvl = String(echoLvl);
+    stageCard.dataset.crowdLvl = String(sightLvl);
     stageCard.dataset.star = String(isStar);
 
     const moodBadge = document.getElementById("stage-mood-badge");
@@ -118,9 +117,9 @@
     moodBadge.textContent = isStar ? "★ Headliner Mode" : snap.closedRings >= 1 ? "On Stage" : "Soundcheck";
 
     document.getElementById("stage-levels-text").textContent =
-      `Lights Lv.${snap.ear.stageLevel} · Aura Lv.${snap.vocal.stageLevel} · Crowd Lv.${snap.song.crowdLevel}`;
+      `Lights Lv.${snap.ear.stageLevel} · Aura Lv.${echoLvl} · Crowd Lv.${sightLvl}`;
 
-    const isSinging = snap.closedRings >= 1 || snap.rings.ear.current > 0 || snap.rings.voice.current > 0 || snap.rings.song.current > 0;
+    const isSinging = snap.closedRings >= 1 || snap.rings.ear.current > 0 || snap.rings.echo.current > 0 || snap.rings.sight.current > 0;
     document.getElementById("mouth-chill").classList.toggle("hidden", isSinging);
     document.getElementById("mouth-sing").classList.toggle("hidden", !isSinging);
     document.getElementById("mascot-shades").classList.toggle("hidden", !isStar);
@@ -130,11 +129,11 @@
 
     document.getElementById("rings-sub").textContent = `${snap.closedRings}/3 rings closed today`;
     setRingArc("ring-ear-arc", snap.rings.ear.pct);
-    setRingArc("ring-voice-arc", snap.rings.voice.pct);
-    setRingArc("ring-song-arc", snap.rings.song.pct);
+    setRingArc("ring-echo-arc", snap.rings.echo.pct);
+    setRingArc("ring-sight-arc", snap.rings.sight.pct);
     document.getElementById("ring-ear-val").textContent = `${snap.rings.ear.current}/${snap.rings.ear.target}`;
-    document.getElementById("ring-voice-val").textContent = `${snap.rings.voice.current}/${snap.rings.voice.target}`;
-    document.getElementById("ring-song-val").textContent = `${snap.rings.song.current}/${snap.rings.song.target}`;
+    document.getElementById("ring-echo-val").textContent = `${snap.rings.echo.current}/${snap.rings.echo.target}`;
+    document.getElementById("ring-sight-val").textContent = `${snap.rings.sight.current}/${snap.rings.sight.target}`;
 
     const weekBadge = document.getElementById("week-goal-badge");
     weekBadge.textContent = `${snap.streakInfo.activeThisWeek}/${snap.streakInfo.weekGoal} days this week`;
@@ -163,26 +162,21 @@
     document.getElementById("lc-ear-sub").textContent =
       `Best combo: ${snap.ear.bestCombo}× · Nemesis cleared: ${snap.ear.nemesisCleared}`;
 
+    if (snap.echo) {
+      const echoSkippedStr = snap.echo.stagesSkipped > 0 ? ` · ${snap.echo.stagesSkipped}⏭` : "";
+      document.getElementById("lc-echo-pill").textContent =
+        `${snap.echo.stagesMastered}/13 Mastered${echoSkippedStr}${snap.echo.goldCrowns > 0 ? ` · 👑${snap.echo.goldCrowns}` : ""}`;
+      document.getElementById("lc-echo-sub").textContent =
+        `Today: ${snap.echo.todayCount} seq · Best combo: ${snap.echo.bestCombo}× · 3s/5s/8s silent hold`;
+    }
+
     if (snap.sightSing) {
       const ssSkippedStr = snap.sightSing.stagesSkipped > 0 ? ` · ${snap.sightSing.stagesSkipped}⏭` : "";
       document.getElementById("lc-sightsing-pill").textContent =
         `${snap.sightSing.stagesMastered}/13 Mastered${ssSkippedStr}${snap.sightSing.goldCrowns > 0 ? ` · 👑${snap.sightSing.goldCrowns}` : ""}`;
       document.getElementById("lc-sightsing-sub").textContent =
-        `Today: ${snap.sightSing.todayCount} seq · Best combo: ${snap.sightSing.bestCombo}× · Fills Singing Ring`;
+        `Today: ${snap.sightSing.todayCount} seq · Best combo: ${snap.sightSing.bestCombo}× · Blind label → voice`;
     }
-
-    document.getElementById("lc-voice-pill").textContent =
-      `${snap.vocal.passedKeys}/${snap.vocal.totalKeys} Keys`;
-    document.getElementById("lc-voice-sub").textContent =
-      `Gold keys: ${snap.vocal.goldKeys} · Zero-Drift locks: ${snap.vocal.vowelLocksCount}`;
-
-    document.getElementById("lc-song-name").textContent = `Song Scorer · ${snap.song.activeSongName}`;
-    document.getElementById("lc-song-pill").textContent = snap.song.totalPhrases > 0
-      ? `${snap.song.greenPhrases}/${snap.song.totalPhrases} Green`
-      : `${snap.song.campaignDone}/${snap.song.campaignTotal} Campaign`;
-    document.getElementById("lc-song-sub").textContent = snap.song.totalPhrases > 0
-      ? `Gold phrases: ${snap.song.goldPhrases} · Campaign: ${snap.song.campaignDone}/${snap.song.campaignTotal}`
-      : `Takes saved: ${snap.song.takesSaved} · Track all 8 song milestones`;
   }
 
   // ==================== RENDER: CONCERT TOUR WORLD MAP ====================
@@ -316,15 +310,15 @@
           <span class="vp-val">${sv.earDone}/${sv.earTotal}</span>
           <span class="vp-sub">Stages ${sv.earStages[0]}–${sv.earStages[sv.earStages.length - 1]} →</span>
         </a>
-        <a href="../vocaltrainer/" class="vp-card">
-          <span class="vp-kicker">🎤 Voice</span>
-          <span class="vp-val">${sv.voiceDone}/${sv.voiceTotal}</span>
-          <span class="vp-sub">Keys passed →</span>
+        <a href="../sightsing/?mode=echo" class="vp-card">
+          <span class="vp-kicker">🗣️ Echo</span>
+          <span class="vp-val">${sv.echoDone}/${sv.echoTotal}</span>
+          <span class="vp-sub">Stages ${sv.earStages[0]}–${sv.earStages[sv.earStages.length - 1]} →</span>
         </a>
-        <a href="../pitchscorer/" class="vp-card">
-          <span class="vp-kicker">🎵 Song</span>
-          <span class="vp-val">${sv.songDone}/${sv.songTotal}</span>
-          <span class="vp-sub">Campaign →</span>
+        <a href="../sightsing/?mode=sight" class="vp-card">
+          <span class="vp-kicker">🎼 Sight-Sing</span>
+          <span class="vp-val">${sv.sightDone}/${sv.sightTotal}</span>
+          <span class="vp-sub">Stages ${sv.earStages[0]}–${sv.earStages[sv.earStages.length - 1]} →</span>
         </a>
       </div>
     `;
@@ -435,14 +429,12 @@
   }
 
   function renderTrendsTab(snap) {
-    const { earTrend, voiceTrend, songTrend, log } = snap.trends;
+    const { earTrend, voiceTrend, log } = snap.trends;
 
     document.getElementById("trend-ear-latest").textContent =
       earTrend.length > 0 ? `Latest: ${earTrend[earTrend.length - 1].value}%` : "No data yet";
     document.getElementById("trend-voice-latest").textContent =
       voiceTrend.length > 0 ? `Latest: ${voiceTrend[voiceTrend.length - 1].value}¢` : "No data yet";
-    document.getElementById("trend-song-latest").textContent =
-      songTrend.length > 0 ? `Latest: ${songTrend[songTrend.length - 1].value}%` : "No takes yet";
 
     drawTrendChart("chart-ear", earTrend, {
       color: "#38bdf8",
@@ -458,26 +450,19 @@
       minY: 0,
       maxY: 40,
       goalLine: 15,
-      emptyText: "Record scales, vowels, or runs to track cents precision"
-    });
-    drawTrendChart("chart-song", songTrend, {
-      color: "#c084fc",
-      unit: "%",
-      minY: 0,
-      maxY: 100,
-      goalLine: 85,
-      emptyText: "Save takes in Song Pitch Scorer to track your song curve"
+      emptyText: "Complete Delayed Echo or Sight-Singing sets to track precision"
     });
 
     const logList = document.getElementById("activity-log-list");
     logList.innerHTML = "";
-    if (!log || log.length === 0) {
-      logList.innerHTML = `<div class="card-sub">No activity logged yet. Complete drills across Ear, Voice, or Song and your timeline will populate automatically!</div>`;
+    const filteredLog = (log || []).filter((e) => e.pillar !== "song");
+    if (filteredLog.length === 0) {
+      logList.innerHTML = `<div class="card-sub">No activity logged yet. Complete Ear, Delayed Echo, or Sight-Singing sets and your timeline will populate automatically!</div>`;
       return;
     }
 
-    const icons = { ear: "🎧", voice: "🎤", song: "🎵" };
-    log.slice(0, 40).forEach((entry) => {
+    const icons = { ear: "🎧", echo: "🗣️", voice: "🎼" };
+    filteredLog.slice(0, 40).forEach((entry) => {
       const row = document.createElement("div");
       row.className = "log-row";
       row.innerHTML = `
@@ -510,7 +495,7 @@
     const pendingPart = st.pendingTotal > 0
       ? `${st.pendingTotal} queued for Sheet`
       : "0 queued (all synced)";
-    el.textContent = `${pendingPart} · Local archive: ${a.EarTrials} Ear · ${a.SingTrials} Sing · ${a.SongTakes} Song`;
+    el.textContent = `${pendingPart} · Local archive: ${a.EarTrials} Ear · ${a.SingTrials} Sing`;
     el.className = `sync-status${st.pendingTotal === 0 && st.localArchiveTotal > 0 ? " is-ok" : ""}`;
   }
 
@@ -646,9 +631,6 @@
     });
     document.getElementById("export-sing-csv-btn").addEventListener("click", () => {
       downloadTrialCsv("SingTrials", "music_studio_sing_trials");
-    });
-    document.getElementById("export-song-csv-btn").addEventListener("click", () => {
-      downloadTrialCsv("SongTakes", "music_studio_song_takes");
     });
 
     document.getElementById("export-backup-btn").addEventListener("click", () => {

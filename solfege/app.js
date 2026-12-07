@@ -1319,7 +1319,8 @@ function handleConfirm() {
         combo: currentCombo,
         stageId: settings.activeStageId,
         stageLabel: "Warm-Up",
-        goldCrown: false
+        goldCrown: false,
+        isWarmup: true
       });
       if (window.StudioState.logEarTrialRaw) {
         window.StudioState.logEarTrialRaw({

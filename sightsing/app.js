@@ -107,12 +107,17 @@
 
   // --- Storage ---
   function loadSettings() {
+    let urlMode = null;
+    try {
+      const m = new URLSearchParams(window.location.search).get("mode");
+      if (m === "echo" || m === "sight") urlMode = m;
+    } catch {}
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      if (!raw) return { ...DEFAULT_SETTINGS };
+      if (!raw) return { ...DEFAULT_SETTINGS, mode: urlMode || DEFAULT_SETTINGS.mode };
       const p = JSON.parse(raw);
       return {
-        mode: p.mode === "echo" ? "echo" : "sight",
+        mode: urlMode || (p.mode === "echo" ? "echo" : "sight"),
         echoDelaySec: [3, 5, 8].includes(Number(p.echoDelaySec)) ? Number(p.echoDelaySec) : 5,
         activeStageId: STAGES.some((s) => s.id === p.activeStageId) ? p.activeStageId : "stage-1",
         voiceRange: VOICE_RANGES[p.voiceRange] ? p.voiceRange : "tenor",
@@ -763,9 +768,10 @@
       currentCombo = 0;
     }
 
-    // Credit Studio Hub Singing Ring (every 5 sight-singing trials = +1 Singing Ring!)
+    // Credit Studio Hub Echo Ring or Sight-Sing Ring directly
     if (window.StudioState && window.StudioState.recordSightSingTrial) {
       window.StudioState.recordSightSingTrial({
+        mode: settings.mode,
         isPerfect,
         pct: score.overallPct,
         medianErr: score.medianAbsErr,
@@ -833,9 +839,12 @@
     const ringPill = document.getElementById("ring-credit-pill");
     if (window.StudioState) {
       const snap = window.StudioState.getStudioSnapshot();
-      const ssToday = snap.sightSing ? snap.sightSing.todayCount : 0;
-      const mod = ssToday % 5;
-      ringPill.textContent = `🎤 ${mod}/5 → +1 Ring (${snap.rings.voice.current}/${snap.rings.voice.target})`;
+      const isEchoMode = settings.mode === "echo";
+      const ring = isEchoMode ? snap.rings.echo : snap.rings.sight;
+      const doneMark = ring.current >= ring.target ? " ✓" : "";
+      ringPill.textContent = isEchoMode
+        ? `🗣️ Echo Ring ${ring.current}/${ring.target}${doneMark}`
+        : `🎼 Sight-Sing Ring ${ring.current}/${ring.target}${doneMark}`;
     }
 
     const keyName = currentKeyPc !== null ? NOTE_NAMES_DISPLAY[currentKeyPc] : "C";
@@ -1020,7 +1029,7 @@
         const n = prog.trials.length;
         const pct = n > 0 ? Math.round((prog.trials.filter(Boolean).length / n) * 100) : null;
         const skipped = window.StudioState && window.StudioState.isSightSingStageSkipped
-          ? window.StudioState.isSightSingStageSkipped(st.id)
+          ? window.StudioState.isSightSingStageSkipped(st.id, settings.mode)
           : false;
 
         const btn = document.createElement("div");
@@ -1051,7 +1060,7 @@
           const skipBtn = e.target.closest(".stage-skip-btn");
           if (skipBtn && window.StudioState && window.StudioState.toggleSightSingStageSkipped) {
             e.stopPropagation();
-            window.StudioState.toggleSightSingStageSkipped(st.id);
+            window.StudioState.toggleSightSingStageSkipped(st.id, settings.mode);
             renderStagesModal();
             return;
           }

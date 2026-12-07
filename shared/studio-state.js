@@ -42,6 +42,9 @@
 
   const DAILY_TARGETS = {
     ear: 25,
+    echo: 5,
+    sight: 5,
+    // Legacy targets kept for archived vocaltrainer/pitchscorer compatibility
     voice: 3,
     song: 1
   };
@@ -57,7 +60,7 @@
     "Record a strong performance all the way through without stopping"
   ];
 
-  // 5-Venue Concert Tour World Map (connects all 3 pillars!)
+  // 5-Venue Concert Tour World Map (connects Ear · Delayed Echo · Sight-Sing!)
   const TOUR_VENUES = [
     {
       id: "v1",
@@ -65,9 +68,7 @@
       name: "Bedroom Practice",
       icon: "🏠",
       earStages: [1, 2],
-      voiceGoals: ["g1"],
-      songSteps: [0],
-      subtitle: "2-Note Foundations · First Scales · With Bruno"
+      subtitle: "Phase 1 · 2-Note Foundations (Major & Chromatic)"
     },
     {
       id: "v2",
@@ -75,9 +76,7 @@
       name: "Coffeehouse Open Mic",
       icon: "☕",
       earStages: [3, 4, 5, 6],
-      voiceGoals: ["g2", "g3", "g4"],
-      songSteps: [1, 2],
-      subtitle: "3-Note Above Do · Major/Minor Scales · Instrumental"
+      subtitle: "Phase 2 · 3-Note Diatonic Above Do"
     },
     {
       id: "v3",
@@ -85,9 +84,7 @@
       name: "Underground Jazz Club",
       icon: "🎷",
       earStages: [7, 8],
-      voiceGoals: ["g5"],
-      songSteps: [3],
-      subtitle: "Below Do · 5-Vowel Morph (C4–C5) · Bridges"
+      subtitle: "Phase 3 · 3-Note Below & Around Do"
     },
     {
       id: "v4",
@@ -95,9 +92,7 @@
       name: "City Theater",
       icon: "🎭",
       earStages: [9, 10],
-      voiceGoals: ["g6", "g7"],
-      songSteps: [4, 5],
-      subtitle: "3-Note Chromatic · 100/110 BPM Runs · Words & Lines"
+      subtitle: "Phase 4 · 3-Note Borrowed Minor & All 12 Chromatic"
     },
     {
       id: "v5",
@@ -105,9 +100,7 @@
       name: "Sold-Out Arena",
       icon: "🏟️",
       earStages: [11, 12, 13],
-      voiceGoals: ["g8"],
-      songSteps: [6, 7],
-      subtitle: "4-Note All-12 Goal · Octave 110 BPM · Full Unstopped"
+      subtitle: "Phase 5 · 4-Note Mastery (Diatonic → All 12)"
     }
   ];
 
@@ -131,6 +124,11 @@
         skippedStages: {}   // stageId -> true
       },
       sightSing: {
+        bestCombo: 0,
+        goldCrowns: {},     // stageId -> true
+        skippedStages: {}   // stageId -> true
+      },
+      echo: {
         bestCombo: 0,
         goldCrowns: {},     // stageId -> true
         skippedStages: {}   // stageId -> true
@@ -173,6 +171,11 @@
           goldCrowns: parsed.sightSing?.goldCrowns && typeof parsed.sightSing.goldCrowns === "object" ? parsed.sightSing.goldCrowns : {},
           skippedStages: parsed.sightSing?.skippedStages && typeof parsed.sightSing.skippedStages === "object" ? parsed.sightSing.skippedStages : {}
         },
+        echo: {
+          bestCombo: Number(parsed.echo?.bestCombo) || 0,
+          goldCrowns: parsed.echo?.goldCrowns && typeof parsed.echo.goldCrowns === "object" ? parsed.echo.goldCrowns : {},
+          skippedStages: parsed.echo?.skippedStages && typeof parsed.echo.skippedStages === "object" ? parsed.echo.skippedStages : {}
+        },
         vocal: {
           keyTiers: parsed.vocal?.keyTiers && typeof parsed.vocal.keyTiers === "object" ? parsed.vocal.keyTiers : {},
           vowelLocks: parsed.vocal?.vowelLocks && typeof parsed.vocal.vowelLocks === "object" ? parsed.vocal.vowelLocks : {},
@@ -211,10 +214,17 @@
   function ensureToday(st) {
     const key = getDateKey();
     if (!st.daily[key]) {
-      st.daily[key] = { ear: 0, earRight: 0, voice: 0, sightSing: 0, voiceErrSum: 0, voiceErrN: 0, song: 0, songBestPct: null };
+      st.daily[key] = {
+        ear: 0, earRight: 0, earScored: 0, earScoredRight: 0,
+        echo: 0, sightSing: 0,
+        voice: 0, voiceErrSum: 0, voiceErrN: 0, song: 0, songBestPct: null
+      };
     }
     const d = st.daily[key];
     if (typeof d.earRight !== "number") d.earRight = 0;
+    if (typeof d.earScored !== "number") d.earScored = 0;
+    if (typeof d.earScoredRight !== "number") d.earScoredRight = 0;
+    if (typeof d.echo !== "number") d.echo = 0;
     if (typeof d.sightSing !== "number") d.sightSing = 0;
     if (typeof d.voiceErrSum !== "number") d.voiceErrSum = 0;
     if (typeof d.voiceErrN !== "number") d.voiceErrN = 0;
@@ -235,26 +245,30 @@
     return entry;
   }
 
-  // --- Recorders called by the 3 trainers ---
-  function recordEarTrial({ count = 1, isPerfect = false, combo = 0, stageId = null, goldCrown = false, stageLabel = "" } = {}) {
+  // --- Recorders called by the trainers ---
+  function recordEarTrial({ count = 1, isPerfect = false, combo = 0, stageId = null, goldCrown = false, stageLabel = "", isWarmup = false } = {}) {
     const st = loadState();
     const today = ensureToday(st);
     today.ear += count;
     if (isPerfect) today.earRight += count;
+    if (!isWarmup) {
+      today.earScored += count;
+      if (isPerfect) today.earScoredRight += count;
+    }
     if (combo > st.ear.bestCombo) st.ear.bestCombo = combo;
     if (stageId && goldCrown) st.ear.goldCrowns[stageId] = true;
 
     let logEntry = null;
-    // Log meaningful ear milestones (every 25 daily trials, big combo, or gold crown)
-    if (today.ear % 25 === 0) {
-      const pct = today.ear > 0 ? Math.round((today.earRight / today.ear) * 100) : 0;
+    // Log meaningful ear milestones on scored trials only (keeps Warm-Up from inflating daily accuracy!)
+    if (!isWarmup && today.earScored > 0 && today.earScored % 25 === 0) {
+      const pct = Math.round((today.earScoredRight / today.earScored) * 100);
       logEntry = appendLog(st, {
         pillar: "ear",
         title: stageLabel ? `Ear Milestone · ${stageLabel}` : "Ear Training Block",
-        metric: `${pct}% (${today.ear} today)`,
+        metric: `${pct}% (${today.earScored} today)`,
         detail: combo >= 5 ? `Active combo ${combo}×` : "Daily Ear ring progress"
       });
-    } else if (goldCrown && stageId) {
+    } else if (!isWarmup && goldCrown && stageId) {
       logEntry = appendLog(st, {
         pillar: "ear",
         title: `Gold Crown Unlocked · ${stageLabel || stageId}`,
@@ -283,59 +297,69 @@
     return Boolean(st.ear.skippedStages[stageId]);
   }
 
-  function recordSightSingTrial({ isPerfect = false, pct = 0, medianErr = null, combo = 0, stageId = null, stageLabel = "", goldCrown = false } = {}) {
+  function recordSightSingTrial({ mode = "sight", isPerfect = false, pct = 0, medianErr = null, combo = 0, stageId = null, stageLabel = "", goldCrown = false } = {}) {
     const st = loadState();
     const today = ensureToday(st);
-    today.sightSing += 1;
+    const isEcho = mode === "echo";
 
-    // Every 5 sight-singing sequences credits +1 toward the daily Singing Ring (alongside Scale Drills)
-    const earnedRingCredit = today.sightSing % 5 === 0;
+    if (isEcho) {
+      today.echo += 1;
+    } else {
+      today.sightSing += 1;
+    }
+
+    const modeCount = isEcho ? today.echo : today.sightSing;
+    const earnedRingCredit = modeCount % 5 === 0;
     if (earnedRingCredit) {
-      today.voice += 1;
+      today.voice += 1; // legacy compatibility
     }
 
     if (medianErr !== null && Number.isFinite(medianErr)) {
       today.voiceErrSum += medianErr;
       today.voiceErrN += 1;
     }
-    if (combo > st.sightSing.bestCombo) st.sightSing.bestCombo = combo;
-    if (stageId && goldCrown) st.sightSing.goldCrowns[stageId] = true;
+
+    const bucket = isEcho ? st.echo : st.sightSing;
+    if (combo > bucket.bestCombo) bucket.bestCombo = combo;
+    if (stageId && goldCrown) bucket.goldCrowns[stageId] = true;
 
     let logEntry = null;
     if (earnedRingCredit) {
       logEntry = appendLog(st, {
-        pillar: "voice",
-        title: `Sight-Singing Set${stageLabel ? ` · ${stageLabel}` : ""}`,
+        pillar: isEcho ? "echo" : "voice",
+        title: `${isEcho ? "Delayed Echo Set" : "Sight-Singing Set"}${stageLabel ? ` · ${stageLabel}` : ""}`,
         metric: `${pct}%${medianErr !== null ? ` (${medianErr}¢)` : ""}`,
-        detail: `${today.sightSing} sequences sung today (+1 Singing Ring)`
+        detail: `${modeCount} ${isEcho ? "echo" : "sight-sing"} sequences today`
       });
     } else if (goldCrown && stageId) {
       logEntry = appendLog(st, {
-        pillar: "voice",
-        title: `Sight-Singing Gold Crown · ${stageLabel || stageId}`,
+        pillar: isEcho ? "echo" : "voice",
+        title: `${isEcho ? "Delayed Echo" : "Sight-Singing"} Gold Crown · ${stageLabel || stageId}`,
         metric: "👑 ≥92%",
-        detail: "200-trial Sight-Singing Mastery"
+        detail: "200-trial Mastery"
       });
     }
 
-    saveState(st, { triggerAutoSync: Boolean(logEntry) || today.sightSing % 5 === 0, logEntry });
-    return { earnedRingCredit, todayCount: today.sightSing };
+    saveState(st, { triggerAutoSync: Boolean(logEntry) || modeCount % 5 === 0, logEntry });
+    return { earnedRingCredit, todayCount: modeCount };
   }
 
-  function toggleSightSingStageSkipped(stageId) {
+  function toggleSightSingStageSkipped(stageId, mode = "sight") {
     const st = loadState();
-    if (st.sightSing.skippedStages[stageId]) {
-      delete st.sightSing.skippedStages[stageId];
+    const bucket = mode === "echo" ? st.echo : st.sightSing;
+    if (bucket.skippedStages[stageId]) {
+      delete bucket.skippedStages[stageId];
     } else {
-      st.sightSing.skippedStages[stageId] = true;
+      bucket.skippedStages[stageId] = true;
     }
     saveState(st, { triggerAutoSync: true });
-    return Boolean(st.sightSing.skippedStages[stageId]);
+    return Boolean(bucket.skippedStages[stageId]);
   }
 
-  function isSightSingStageSkipped(stageId) {
+  function isSightSingStageSkipped(stageId, mode = "sight") {
     const st = loadState();
-    return Boolean(st.sightSing.skippedStages[stageId]);
+    const bucket = mode === "echo" ? st.echo : st.sightSing;
+    return Boolean(bucket.skippedStages[stageId]);
   }
 
   function recordSurvivalScore(stageId, score) {
@@ -1039,7 +1063,7 @@
     const todayDate = new Date();
     const isDayActive = (dateKey) => {
       const d = st.daily[dateKey];
-      return Boolean(d && (d.ear > 0 || d.voice > 0 || d.sightSing > 0 || d.song > 0));
+      return Boolean(d && (d.ear > 0 || d.echo > 0 || d.sightSing > 0 || d.voice > 0 || d.song > 0));
     };
 
     const jsDay = todayDate.getDay();
@@ -1148,31 +1172,43 @@
     }
     const vowelLocksCount = Object.keys(st.vocal.vowelLocks).length;
 
-    // 2b) Sight-Singing Solfege progress (shares Singing Ring with Vocal Lab!)
-    let sightSingRaw = {};
-    try { sightSingRaw = JSON.parse(localStorage.getItem(SIGHTSING_PROGRESS_KEY) || "{}"); } catch {}
-    let ssMastered = 0;
-    let ssSkipped = 0;
-    let ssHighest = 0;
-    let ssGoldCrowns = 0;
-    for (let i = 1; i <= 13; i++) {
-      const id = `stage-${i}`;
-      const rec = sightSingRaw[id];
-      const skipped = Boolean(st.sightSing.skippedStages[id]);
-      const n = Array.isArray(rec?.trials) ? rec.trials.length : 0;
-      const right = Array.isArray(rec?.trials) ? rec.trials.filter(Boolean).length : 0;
-      const pct = n > 0 ? Math.round((right / n) * 100) : 0;
-      const mastered = Boolean(rec?.mastered);
-      if (mastered) {
-        ssMastered++;
-        ssHighest = Math.max(ssHighest, i);
-      } else if (skipped) {
-        ssSkipped++;
+    // 2b) Sight-Singing & Delayed Echo 13-stage progress helpers
+    function summarize13StageTrack(storageKey, skippedMap, crownsMap) {
+      let raw = {};
+      try { raw = JSON.parse(localStorage.getItem(storageKey) || "{}"); } catch {}
+      let mastered = 0;
+      let skipped = 0;
+      let highest = 0;
+      let crowns = 0;
+      let closestMission = null;
+      const statusMap = {};
+      for (let i = 1; i <= 13; i++) {
+        const id = `stage-${i}`;
+        const rec = raw[id];
+        const isSkipped = Boolean(skippedMap && skippedMap[id]);
+        const n = Array.isArray(rec?.trials) ? rec.trials.length : 0;
+        const right = Array.isArray(rec?.trials) ? rec.trials.filter(Boolean).length : 0;
+        const pct = n > 0 ? Math.round((right / n) * 100) : 0;
+        const isMastered = Boolean(rec?.mastered);
+        statusMap[i] = { id, mastered: isMastered, skipped: isSkipped, n, pct };
+        if (isMastered) {
+          mastered++;
+          highest = Math.max(highest, i);
+        } else if (isSkipped) {
+          skipped++;
+        }
+        if ((crownsMap && crownsMap[id]) || (n >= 200 && pct >= 92)) crowns++;
+        if (!isMastered && !isSkipped && !closestMission) {
+          closestMission = { stageNum: i, n, pct, remaining: Math.max(0, 200 - n) };
+        }
       }
-      if (st.sightSing.goldCrowns[id] || (n >= 200 && pct >= 92)) ssGoldCrowns++;
+      return { mastered, skipped, highest, crowns, closestMission, statusMap };
     }
 
-    // 3) Song progress
+    const ssSummary = summarize13StageTrack(SIGHTSING_PROGRESS_KEY, st.sightSing.skippedStages, st.sightSing.goldCrowns);
+    const echoSummary = summarize13StageTrack(ECHO_PROGRESS_KEY, st.echo.skippedStages, st.echo.goldCrowns);
+
+    // 3) Song progress (archived — kept for backwards compatibility)
     let songHistory = [];
     try { songHistory = JSON.parse(localStorage.getItem(SCORER_HISTORY_KEY) || "[]"); } catch {}
     const songKeys = Object.keys(st.song.phraseBest);
@@ -1185,53 +1221,42 @@
     const worstPhrase = phraseEntries.filter((p) => p.bestPct < 85).sort((a, b) => a.bestPct - b.bestPct)[0] || null;
     const campaignDone = st.song.campaign.filter(Boolean).length;
 
-    // 4) Daily rings
+    // 4) Daily rings (3 focused pillars: Ear · Delayed Echo · Sight-Sing)
     const rings = {
-      ear:   { current: today.ear,   target: DAILY_TARGETS.ear,   pct: Math.min(100, Math.round((today.ear / DAILY_TARGETS.ear) * 100)) },
-      voice: { current: today.voice, target: DAILY_TARGETS.voice, pct: Math.min(100, Math.round((today.voice / DAILY_TARGETS.voice) * 100)) },
-      song:  { current: today.song,  target: DAILY_TARGETS.song,  pct: Math.min(100, Math.round((today.song / DAILY_TARGETS.song) * 100)) }
+      ear:   { current: today.ear,       target: DAILY_TARGETS.ear,   pct: Math.min(100, Math.round((today.ear / DAILY_TARGETS.ear) * 100)) },
+      echo:  { current: today.echo,      target: DAILY_TARGETS.echo,  pct: Math.min(100, Math.round((today.echo / DAILY_TARGETS.echo) * 100)) },
+      sight: { current: today.sightSing, target: DAILY_TARGETS.sight, pct: Math.min(100, Math.round((today.sightSing / DAILY_TARGETS.sight) * 100)) },
+      // Legacy aliases
+      voice: { current: today.voice,     target: DAILY_TARGETS.voice, pct: Math.min(100, Math.round((today.voice / DAILY_TARGETS.voice) * 100)) },
+      song:  { current: today.song,      target: DAILY_TARGETS.song,  pct: Math.min(100, Math.round((today.song / DAILY_TARGETS.song) * 100)) }
     };
-    const closedRings = [rings.ear, rings.voice, rings.song].filter((r) => r.pct >= 100).length;
+    const closedRings = [rings.ear, rings.echo, rings.sight].filter((r) => r.pct >= 100).length;
 
-    // 5) Stage Visual Levels (Ear uses highest mastered stage so skipping early stages still rewards mastering harder ones!)
-    const earStageLevel = highestClearedStage >= 11 ? 4 : highestClearedStage >= 7 ? 3 : highestClearedStage >= 3 ? 2 : (highestClearedStage >= 1 || today.ear > 0) ? 1 : 0;
-    const voiceStageLevel = (vocalPassed >= 35 || ssHighest >= 11) ? 4
-      : (vocalPassed >= 16 || ssHighest >= 7) ? 3
-      : (vocalPassed >= 6 || ssHighest >= 3) ? 2
-      : (vocalPassed >= 1 || ssHighest >= 1 || today.voice > 0 || today.sightSing > 0) ? 1 : 0;
-    const songProgressFrac = totalPhrases > 0
-      ? Math.max(greenPhrases / totalPhrases, campaignDone / 8)
-      : campaignDone / 8;
-    const crowdLevel = songProgressFrac >= 0.85 ? 4 : songProgressFrac >= 0.5 ? 3 : songProgressFrac >= 0.2 ? 2 : (songProgressFrac > 0 || today.song > 0 || songHistory.length > 0) ? 1 : 0;
+    // 5) Stage Visual Levels (Lights = Ear, Aura = Delayed Echo, Crowd = Sight-Singing)
+    const levelFor13 = (highest, todayCount) =>
+      highest >= 11 ? 4 : highest >= 7 ? 3 : highest >= 3 ? 2 : (highest >= 1 || todayCount > 0) ? 1 : 0;
 
-    // 6) 5-Venue Concert Tour Map progress
+    const earStageLevel = levelFor13(highestClearedStage, today.ear);
+    const echoStageLevel = levelFor13(echoSummary.highest, today.echo);
+    const sightStageLevel = levelFor13(ssSummary.highest, today.sightSing);
+
+    // 6) 5-Venue Concert Tour Map progress (Ear · Delayed Echo · Sight-Sing across all 5 Phases!)
     const tourVenues = TOUR_VENUES.map((v) => {
+      const total = v.earStages.length;
       const earDone = v.earStages.filter((num) => stageStatusMap[num]?.mastered || stageStatusMap[num]?.skipped).length;
-      const earTotal = v.earStages.length;
+      const echoDone = v.earStages.filter((num) => echoSummary.statusMap[num]?.mastered || echoSummary.statusMap[num]?.skipped).length;
+      const sightDone = v.earStages.filter((num) => ssSummary.statusMap[num]?.mastered || ssSummary.statusMap[num]?.skipped).length;
 
-      let vPassed = 0, vTotal = 0;
-      v.voiceGoals.forEach((gid) => {
-        vPassed += vocalGoalCounts[gid]?.passed || 0;
-        vTotal += vocalGoalCounts[gid]?.total || 8;
-      });
-
-      const songDone = v.songSteps.filter((idx) => st.song.campaign[idx]).length;
-      const songTotal = v.songSteps.length;
-
-      const pct = Math.round(
-        ((earDone / Math.max(1, earTotal)) * 0.4 +
-         (vPassed / Math.max(1, vTotal)) * 0.3 +
-         (songDone / Math.max(1, songTotal)) * 0.3) * 100
-      );
+      const pct = Math.round(((earDone + echoDone + sightDone) / Math.max(1, 3 * total)) * 100);
       const cleared = pct >= 85;
       return {
         ...v,
         earDone,
-        earTotal,
-        voiceDone: vPassed,
-        voiceTotal: vTotal,
-        songDone,
-        songTotal,
+        earTotal: total,
+        echoDone,
+        echoTotal: total,
+        sightDone,
+        sightTotal: total,
         pct,
         cleared
       };
@@ -1241,16 +1266,22 @@
     let currentVenueIdx = tourVenues.findIndex((v) => !v.cleared);
     if (currentVenueIdx === -1) currentVenueIdx = tourVenues.length - 1;
 
-    // 7) Trend Series (last 14 active days + completed 200-trial runs + song takes)
+    // 7) Trend Series (last 14 active days; Ear uses pure scored trials when tracked!)
     const sortedDates = Object.keys(st.daily).sort();
     const earTrend = sortedDates
-      .filter((d) => st.daily[d].ear > 0)
+      .filter((d) => (st.daily[d].earScored > 0 ? st.daily[d].earScored : st.daily[d].ear) > 0)
       .slice(-14)
-      .map((d) => ({
-        label: d.slice(5),
-        value: Math.round(((st.daily[d].earRight || 0) / st.daily[d].ear) * 100),
-        count: st.daily[d].ear
-      }));
+      .map((d) => {
+        const day = st.daily[d];
+        const useScored = (day.earScored || 0) > 0;
+        const denom = useScored ? day.earScored : day.ear;
+        const numer = useScored ? (day.earScoredRight || 0) : (day.earRight || 0);
+        return {
+          label: d.slice(5),
+          value: Math.round((numer / denom) * 100),
+          count: denom
+        };
+      });
 
     const voiceTrend = sortedDates
       .filter((d) => st.daily[d].voiceErrN > 0)
@@ -1258,7 +1289,7 @@
       .map((d) => ({
         label: d.slice(5),
         value: Math.round(st.daily[d].voiceErrSum / st.daily[d].voiceErrN),
-        count: st.daily[d].voice
+        count: (st.daily[d].echo || 0) + (st.daily[d].sightSing || 0)
       }));
 
     const songTrend = [...songHistory]
@@ -1285,20 +1316,32 @@
         closestMission: closestEarMission,
         stageLevel: earStageLevel
       },
+      echo: {
+        stagesMastered: echoSummary.mastered,
+        stagesSkipped: echoSummary.skipped,
+        highestClearedStage: echoSummary.highest,
+        goldCrowns: echoSummary.crowns,
+        bestCombo: st.echo.bestCombo,
+        todayCount: today.echo || 0,
+        closestMission: echoSummary.closestMission,
+        stageLevel: echoStageLevel
+      },
+      sightSing: {
+        stagesMastered: ssSummary.mastered,
+        stagesSkipped: ssSummary.skipped,
+        highestClearedStage: ssSummary.highest,
+        goldCrowns: ssSummary.crowns,
+        bestCombo: st.sightSing.bestCombo,
+        todayCount: today.sightSing || 0,
+        closestMission: ssSummary.closestMission,
+        stageLevel: sightStageLevel
+      },
       vocal: {
         passedKeys: vocalPassed,
         totalKeys: totalVocalKeys,
         goldKeys: vocalGold,
         vowelLocksCount,
-        stageLevel: voiceStageLevel
-      },
-      sightSing: {
-        stagesMastered: ssMastered,
-        stagesSkipped: ssSkipped,
-        highestClearedStage: ssHighest,
-        goldCrowns: ssGoldCrowns,
-        bestCombo: st.sightSing.bestCombo,
-        todayCount: today.sightSing || 0
+        stageLevel: echoStageLevel
       },
       song: {
         activeSongName: st.song.activeSongName || "Risk It All",
@@ -1309,7 +1352,7 @@
         campaignDone,
         campaignTotal: SONG_CAMPAIGN_STEPS.length,
         takesSaved: songHistory.length,
-        crowdLevel
+        crowdLevel: sightStageLevel
       },
       tour: {
         venues: tourVenues,
