@@ -256,6 +256,7 @@ let sequenceWarmupPhase = null; // Frozen per generated sequence ("anchor" | "st
 let trialReadyAtMs = performance.now();
 let seqPlayCountForTrial = 0;
 let extraCadenceCountForTrial = 0;
+let lastCadenceTypeForTrial = "none";
 
 function getStageHistoricalAcc(stageId) {
   const rec = getStageProgress(stageId);
@@ -998,6 +999,7 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
   trialReadyAtMs = performance.now();
   seqPlayCountForTrial = 0;
   extraCadenceCountForTrial = 0;
+  lastCadenceTypeForTrial = "none";
   if (fatigueMonitor) fatigueMonitor.setContext(getFatigueContextKey());
 
   renderAll();
@@ -1043,6 +1045,7 @@ function buildCadenceChords(rootMidi, type) {
 }
 
 function scheduleCadence(type, gen, startOffsetMs = 0) {
+  lastCadenceTypeForTrial = type || "full";
   const chords = buildCadenceChords(currentRootMidi, type);
   const cadenceBtn = document.getElementById("play-cadence-btn");
   cadenceBtn.classList.add("playing");
@@ -1318,6 +1321,25 @@ function handleConfirm() {
         stageLabel: "Warm-Up",
         goldCrown: false
       });
+      if (window.StudioState.logEarTrialRaw) {
+        window.StudioState.logEarTrialRaw({
+          mode: "warmup",
+          warmupPhase: sequenceWarmupPhase || "",
+          stageId: settings.activeStageId,
+          key: NOTE_NAMES_DISPLAY[currentKeyPc] || "",
+          rootMidi,
+          cadencePlayed: lastCadenceTypeForTrial,
+          speed: settings.speed,
+          targetOffsets: sequenceOffsets.slice(0, length),
+          targetSolfege: sequenceOffsets.slice(0, length).map((o) => getSolfegeName(((o % 12) + 12) % 12)),
+          guessedSolfege: guesses.slice(0, length).map((g) => (g === null ? "" : getSolfegeName(g))),
+          isPerfect,
+          noteAcc,
+          rtMs,
+          replays: noteReplays + extraSeqReplays + extraCadenceCountForTrial,
+          fatigueTier: 0
+        });
+      }
     }
 
     renderAll();
@@ -1388,16 +1410,18 @@ function handleConfirm() {
   const noteAcc = totalTestable > 0 ? correctCount / totalTestable : (isPerfect ? 1 : 0);
 
   // Record session form / fatigue telemetry (difficulty-normalized accuracy + latency + replays)
+  const trialRtMs = Math.max(350, performance.now() - trialReadyAtMs);
+  const trialReplays =
+    slotReplayCounts.reduce((s, c) => s + (c || 0), 0) +
+    Math.max(0, seqPlayCountForTrial - 1) +
+    extraCadenceCountForTrial;
   if (fatigueMonitor) {
-    const rtMs = Math.max(350, performance.now() - trialReadyAtMs);
-    const noteReplays = slotReplayCounts.reduce((s, c) => s + (c || 0), 0);
-    const extraSeqReplays = Math.max(0, seqPlayCountForTrial - 1);
     fatigueMonitor.recordTrial({
       acc: noteAcc,
       expectedAcc: expectedTrialAcc,
       stageAvgAcc,
-      rtMs,
-      replays: noteReplays + extraSeqReplays + extraCadenceCountForTrial,
+      rtMs: trialRtMs,
+      replays: trialReplays,
       context: getFatigueContextKey()
     });
   }
@@ -1478,6 +1502,25 @@ function handleConfirm() {
       stageLabel: activeSt ? `Stage ${activeSt.num}` : "Custom",
       goldCrown: earnedGoldCrown
     });
+    if (window.StudioState.logEarTrialRaw) {
+      window.StudioState.logEarTrialRaw({
+        mode: survivalActive ? "survival" : "scored",
+        warmupPhase: "",
+        stageId: settings.activeStageId,
+        key: NOTE_NAMES_DISPLAY[currentKeyPc] || "",
+        rootMidi,
+        cadencePlayed: lastCadenceTypeForTrial,
+        speed: settings.speed,
+        targetOffsets: sequenceOffsets.slice(0, length),
+        targetSolfege: sequenceOffsets.slice(0, length).map((o) => getSolfegeName(((o % 12) + 12) % 12)),
+        guessedSolfege: guesses.slice(0, length).map((g) => (g === null ? "" : getSolfegeName(g))),
+        isPerfect,
+        noteAcc,
+        rtMs: trialRtMs,
+        replays: trialReplays,
+        fatigueTier: fatigueMonitor ? fatigueMonitor.getSnapshot().tier : 0
+      });
+    }
   }
 
   renderAll();

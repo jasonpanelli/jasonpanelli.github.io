@@ -17,6 +17,28 @@
   const SIGHTSING_SETTINGS_KEY = "sightSingSettings_v1";
   const VOCAL_GOALS_KEY = "vocalTrainerGoals_v1";
   const SCORER_HISTORY_KEY = "pitchScorerHistory_v1";
+  const TRIAL_QUEUE_KEY = "musicStudioTrialQueue_v1";
+  const TRIAL_ARCHIVE_KEY = "musicStudioLocalTrials_v1";
+
+  const TRIAL_SCHEMAS = {
+    EarTrials: [
+      "TrialId", "Timestamp", "Date", "SessionId", "TrialInSession",
+      "Mode", "WarmupPhase", "StageId", "Key", "RootMidi",
+      "CadencePlayed", "Speed", "TargetOffsets", "TargetSolfege", "GuessedSolfege",
+      "IsPerfect", "NoteAcc", "RtMs", "Replays", "FatigueTier"
+    ],
+    SingTrials: [
+      "TrialId", "Timestamp", "Date", "SessionId", "App",
+      "StageOrDrill", "EchoDelaySec", "RootNote", "TargetMidis", "TargetSolfege",
+      "InTunePct", "MedianAbsErr", "MedianBias", "NoteErrorsCents", "ResultTier"
+    ],
+    SongTakes: [
+      "TrialId", "Timestamp", "Date", "SongName", "Mode",
+      "StartSec", "EndSec", "Speed", "RefBlend", "EchoHoldSec",
+      "InTunePct", "CloseOrBetterPct", "MedianAbsErr", "MedianBias",
+      "EvalNotes", "SkippedShort", "SlowScoops", "HoldDrifts"
+    ]
+  };
 
   const DAILY_TARGETS = {
     ear: 25,
@@ -657,6 +679,281 @@
     }
   }
 
+  // ============================================================
+  // Lossless Raw Trial Logger (Offline Queue + Batched Sheets Flush)
+  // ============================================================
+  const sessionTracker = {}; // prefix -> { id, lastTs, count }
+  let trialFlushTimer = null;
+  let isFlushingTrials = false;
+
+  function makeTrialId() {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function getSessionContext(prefix = "ear") {
+    const now = Date.now();
+    const cur = sessionTracker[prefix];
+    if (!cur || (now - cur.lastTs) > 15 * 60 * 1000) {
+      sessionTracker[prefix] = {
+        id: `${prefix}_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        lastTs: now,
+        count: 0
+      };
+    }
+    sessionTracker[prefix].lastTs = now;
+    sessionTracker[prefix].count += 1;
+    return {
+      sessionId: sessionTracker[prefix].id,
+      trialInSession: sessionTracker[prefix].count
+    };
+  }
+
+  function loadTrialQueue() {
+    try {
+      const p = JSON.parse(localStorage.getItem(TRIAL_QUEUE_KEY) || "{}");
+      return {
+        EarTrials: Array.isArray(p.EarTrials) ? p.EarTrials : [],
+        SingTrials: Array.isArray(p.SingTrials) ? p.SingTrials : [],
+        SongTakes: Array.isArray(p.SongTakes) ? p.SongTakes : []
+      };
+    } catch {
+      return { EarTrials: [], SingTrials: [], SongTakes: [] };
+    }
+  }
+
+  function saveTrialQueue(q) {
+    try { localStorage.setItem(TRIAL_QUEUE_KEY, JSON.stringify(q)); } catch {}
+  }
+
+  function loadLocalArchive() {
+    try {
+      const p = JSON.parse(localStorage.getItem(TRIAL_ARCHIVE_KEY) || "{}");
+      return {
+        EarTrials: Array.isArray(p.EarTrials) ? p.EarTrials : [],
+        SingTrials: Array.isArray(p.SingTrials) ? p.SingTrials : [],
+        SongTakes: Array.isArray(p.SongTakes) ? p.SongTakes : []
+      };
+    } catch {
+      return { EarTrials: [], SingTrials: [], SongTakes: [] };
+    }
+  }
+
+  function appendLocalArchive(sheetName, rowObj) {
+    try {
+      const arc = loadLocalArchive();
+      if (!arc[sheetName]) arc[sheetName] = [];
+      arc[sheetName].push(rowObj);
+      // Keep last 2,000 rows per sheet locally (full unlimited history lives in Google Sheets)
+      const cap = sheetName === "EarTrials" ? 2000 : 1000;
+      if (arc[sheetName].length > cap) {
+        arc[sheetName] = arc[sheetName].slice(-cap);
+      }
+      localStorage.setItem(TRIAL_ARCHIVE_KEY, JSON.stringify(arc));
+    } catch {
+      // Ignore localStorage quota limits gracefully
+    }
+  }
+
+  function getPendingCount(q) {
+    return (q.EarTrials?.length || 0) + (q.SingTrials?.length || 0) + (q.SongTakes?.length || 0);
+  }
+
+  function queueTrialRow(sheetName, fields) {
+    if (!TRIAL_SCHEMAS[sheetName]) return null;
+    const now = new Date();
+    const row = {
+      TrialId: makeTrialId(),
+      Timestamp: now.toISOString(),
+      Date: getDateKey(now),
+      ...fields
+    };
+
+    const q = loadTrialQueue();
+    q[sheetName].push(row);
+    // Cap offline queue at 5,000 rows per sheet as an extreme safeguard
+    if (q[sheetName].length > 5000) q[sheetName].shift();
+    saveTrialQueue(q);
+    appendLocalArchive(sheetName, row);
+
+    const cfg = loadSyncConfig();
+    if (cfg.url && cfg.autoSync) {
+      if (getPendingCount(q) >= 10) {
+        if (trialFlushTimer) { clearTimeout(trialFlushTimer); trialFlushTimer = null; }
+        flushTrialQueue().catch(() => {});
+      } else {
+        if (trialFlushTimer) clearTimeout(trialFlushTimer);
+        trialFlushTimer = setTimeout(() => {
+          trialFlushTimer = null;
+          flushTrialQueue().catch(() => {});
+        }, 15000);
+      }
+    }
+    return row;
+  }
+
+  function logEarTrialRaw(data = {}) {
+    const sess = getSessionContext("ear");
+    return queueTrialRow("EarTrials", {
+      SessionId: data.sessionId || sess.sessionId,
+      TrialInSession: data.trialInSession ?? sess.trialInSession,
+      Mode: data.mode || "scored",
+      WarmupPhase: data.warmupPhase || "",
+      StageId: data.stageId || "",
+      Key: data.key || "",
+      RootMidi: data.rootMidi ?? "",
+      CadencePlayed: data.cadencePlayed || "none",
+      Speed: data.speed || "",
+      TargetOffsets: Array.isArray(data.targetOffsets) ? data.targetOffsets.join(",") : (data.targetOffsets || ""),
+      TargetSolfege: Array.isArray(data.targetSolfege) ? data.targetSolfege.join(",") : (data.targetSolfege || ""),
+      GuessedSolfege: Array.isArray(data.guessedSolfege) ? data.guessedSolfege.join(",") : (data.guessedSolfege || ""),
+      IsPerfect: data.isPerfect ? 1 : 0,
+      NoteAcc: data.noteAcc !== undefined && data.noteAcc !== null ? Number(Number(data.noteAcc).toFixed(3)) : "",
+      RtMs: data.rtMs !== undefined && data.rtMs !== null ? Math.round(data.rtMs) : "",
+      Replays: data.replays ?? 0,
+      FatigueTier: data.fatigueTier ?? 0
+    });
+  }
+
+  function logSingTrialRaw(data = {}) {
+    const sess = getSessionContext(data.app || "sing");
+    return queueTrialRow("SingTrials", {
+      SessionId: data.sessionId || sess.sessionId,
+      App: data.app || "sightsing",
+      StageOrDrill: data.stageOrDrill || "",
+      EchoDelaySec: data.echoDelaySec ?? "",
+      RootNote: data.rootNote || "",
+      TargetMidis: Array.isArray(data.targetMidis) ? data.targetMidis.join(",") : (data.targetMidis || ""),
+      TargetSolfege: Array.isArray(data.targetSolfege) ? data.targetSolfege.join(",") : (data.targetSolfege || ""),
+      InTunePct: data.inTunePct ?? "",
+      MedianAbsErr: data.medianAbsErr ?? "",
+      MedianBias: data.medianBias ?? "",
+      NoteErrorsCents: Array.isArray(data.noteErrorsCents) ? data.noteErrorsCents.join(",") : (data.noteErrorsCents || ""),
+      ResultTier: data.resultTier || ""
+    });
+  }
+
+  function logSongTakeRaw(data = {}) {
+    return queueTrialRow("SongTakes", {
+      SongName: data.songName || "",
+      Mode: data.mode || "bounce",
+      StartSec: data.startSec !== undefined && data.startSec !== null ? Number(Number(data.startSec).toFixed(2)) : 0,
+      EndSec: data.endSec !== undefined && data.endSec !== null ? Number(Number(data.endSec).toFixed(2)) : "",
+      Speed: data.speed !== undefined && data.speed !== null ? Number(Number(data.speed).toFixed(2)) : 1,
+      RefBlend: data.refBlend !== undefined && data.refBlend !== null ? Math.round(data.refBlend * 100) : "",
+      EchoHoldSec: data.echoHoldSec ?? "",
+      InTunePct: data.inTunePct ?? "",
+      CloseOrBetterPct: data.closeOrBetterPct ?? "",
+      MedianAbsErr: data.medianAbsErr ?? "",
+      MedianBias: data.medianBias ?? "",
+      EvalNotes: data.evalNotes ?? "",
+      SkippedShort: data.skippedShort ?? "",
+      SlowScoops: data.slowScoops ?? "",
+      HoldDrifts: data.holdDrifts ?? ""
+    });
+  }
+
+  function stripFlushedIds(flushedIdSet) {
+    const cur = loadTrialQueue();
+    Object.keys(TRIAL_SCHEMAS).forEach((sheetName) => {
+      cur[sheetName] = (cur[sheetName] || []).filter((r) => !flushedIdSet.has(r.TrialId));
+    });
+    saveTrialQueue(cur);
+  }
+
+  async function flushTrialQueue({ keepalive = false } = {}) {
+    const cfg = loadSyncConfig();
+    if (!cfg.url) return { flushed: 0, skipped: "no_url" };
+    if (isFlushingTrials) return { flushed: 0, skipped: "in_flight" };
+
+    const q = loadTrialQueue();
+    const totalPending = getPendingCount(q);
+    if (totalPending === 0) return { flushed: 0 };
+
+    // Send up to 200 rows per sheet per POST so keepalive/Apps Script stays super fast
+    const batch = {};
+    const sentIds = new Set();
+    Object.keys(TRIAL_SCHEMAS).forEach((sheetName) => {
+      const slice = (q[sheetName] || []).slice(0, 200);
+      if (slice.length > 0) {
+        batch[sheetName] = slice;
+        slice.forEach((r) => sentIds.add(r.TrialId));
+      }
+    });
+
+    isFlushingTrials = true;
+    try {
+      const res = await fetch(cfg.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "push",
+          token: cfg.token,
+          trialBatches: batch
+        }),
+        keepalive
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.error) throw new Error(data.error);
+
+      stripFlushedIds(sentIds);
+      saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
+      return { flushed: sentIds.size, written: data.written || {} };
+    } finally {
+      isFlushingTrials = false;
+    }
+  }
+
+  function getTrialQueueStats() {
+    const q = loadTrialQueue();
+    const arc = loadLocalArchive();
+    return {
+      pendingTotal: getPendingCount(q),
+      pendingBySheet: {
+        EarTrials: q.EarTrials.length,
+        SingTrials: q.SingTrials.length,
+        SongTakes: q.SongTakes.length
+      },
+      localArchiveTotal: getPendingCount(arc),
+      localArchiveBySheet: {
+        EarTrials: arc.EarTrials.length,
+        SingTrials: arc.SingTrials.length,
+        SongTakes: arc.SongTakes.length
+      }
+    };
+  }
+
+  function csvEscape(v) {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function exportLocalTrialsCsv(sheetName = "EarTrials") {
+    const headers = TRIAL_SCHEMAS[sheetName];
+    if (!headers) return "";
+    const arc = loadLocalArchive();
+    const rows = arc[sheetName] || [];
+    const lines = [headers.join(",")];
+    rows.forEach((r) => {
+      lines.push(headers.map((h) => csvEscape(r[h])).join(","));
+    });
+    return lines.join("\n");
+  }
+
+  // Flush queued trials automatically when user leaves or backgrounds the app
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        flushTrialQueue({ keepalive: true }).catch(() => {});
+      }
+    });
+  }
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("pagehide", () => {
+      flushTrialQueue({ keepalive: true }).catch(() => {});
+    });
+  }
+
   let autoPushTimer = null;
   function scheduleAutoPush(logEntry = null) {
     const cfg = loadSyncConfig();
@@ -671,25 +968,46 @@
     const cfg = loadSyncConfig();
     if (!cfg.url) throw new Error("No Google Apps Script Web App URL configured.");
 
+    // Piggyback any pending trial rows right into this sync POST!
+    const q = loadTrialQueue();
+    const trialBatches = {};
+    const sentIds = new Set();
+    if (!isFlushingTrials) {
+      Object.keys(TRIAL_SCHEMAS).forEach((sheetName) => {
+        const slice = (q[sheetName] || []).slice(0, 200);
+        if (slice.length > 0) {
+          trialBatches[sheetName] = slice;
+          slice.forEach((r) => sentIds.add(r.TrialId));
+        }
+      });
+    }
+
     const payload = {
       action: "push",
       token: cfg.token,
       backup: exportFullBackup(),
-      logEntry
+      logEntry,
+      trialBatches: sentIds.size > 0 ? trialBatches : undefined
     };
 
-    // text/plain avoids CORS preflight OPTIONS on Google Apps Script Web Apps
-    const res = await fetch(cfg.url, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (data && data.error) throw new Error(data.error);
+    if (sentIds.size > 0) isFlushingTrials = true;
+    try {
+      // text/plain avoids CORS preflight OPTIONS on Google Apps Script Web Apps
+      const res = await fetch(cfg.url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.error) throw new Error(data.error);
 
-    saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
-    return data;
+      if (sentIds.size > 0) stripFlushedIds(sentIds);
+      saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
+      return data;
+    } finally {
+      if (sentIds.size > 0) isFlushingTrials = false;
+    }
   }
 
   async function pullFromCloud({ onlyIfNewer = false } = {}) {
@@ -1039,6 +1357,12 @@
     importFullBackup,
     pushToCloud,
     pullFromCloud,
+    logEarTrialRaw,
+    logSingTrialRaw,
+    logSongTakeRaw,
+    flushTrialQueue,
+    getTrialQueueStats,
+    exportLocalTrialsCsv,
     getStudioSnapshot
   };
 })(typeof window !== "undefined" ? window : globalThis);

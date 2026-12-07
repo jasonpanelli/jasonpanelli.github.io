@@ -659,6 +659,8 @@ button { cursor: pointer; touch-action: manipulation; user-select: none; }
 .toggle-row input { width: 19px; height: 19px; accent-color: var(--accent); }
 
 .sync-btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sync-btn-row.cols-3 { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sync-btn-row.cols-3 .btn { padding: 8px 5px; font-size: 0.74rem; white-space: nowrap; }
 
 .btn {
   border: none;

@@ -383,6 +383,23 @@
         pct: score.overallPct,
         medianErr: score.medianAbsErr
       });
+      if (window.StudioState.logSingTrialRaw) {
+        const validCents = score.notes.map((n) => n.cents).filter((c) => typeof c === "number");
+        const medBias = validCents.length > 0 ? Math.round(PE.median(validCents)) : null;
+        const solfege = preset.mode === "minor" ? SOLFEGE_MINOR : SOLFEGE_MAJOR;
+        window.StudioState.logSingTrialRaw({
+          app: "vocal_scale",
+          stageOrDrill: `${preset.goalId}_${scalePresetKey}`,
+          rootNote: PE.midiToDisplayName(root),
+          targetMidis,
+          targetSolfege: solfege,
+          inTunePct: score.overallPct,
+          medianAbsErr: score.medianAbsErr,
+          medianBias: medBias,
+          noteErrorsCents: score.notes.map((n) => (n.cents === null ? "" : n.cents)),
+          resultTier: drillRes.tier || (passed ? "pass" : "practice")
+        });
+      }
     }
     renderScaleControls();
 
@@ -628,6 +645,20 @@
         medianErr: maxDev !== null ? Math.round(maxDev * 0.5) : null,
         zeroDriftLock
       });
+      if (window.StudioState.logSingTrialRaw) {
+        window.StudioState.logSingTrialRaw({
+          app: "vocal_vowel",
+          stageOrDrill: "5_vowel_morph",
+          rootNote: PE.midiToDisplayName(targetMidi),
+          targetMidis: [targetMidi],
+          targetSolfege: VOWEL_LABELS,
+          inTunePct: inZonePct,
+          medianAbsErr: maxDev !== null ? Math.round(maxDev * 0.5) : null,
+          medianBias: drift,
+          noteErrorsCents: perVowel.map((v) => (v.cents === null ? "" : v.cents)),
+          resultTier: zeroDriftLock ? "zero_drift" : (passed ? "pass" : "practice")
+        });
+      }
     }
     renderVowelControls();
 

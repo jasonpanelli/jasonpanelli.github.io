@@ -502,6 +502,36 @@
   }
 
   // ==================== CLOUD SYNC & BACKUP MODAL ====================
+  function refreshTrialTelemetryStatus() {
+    const el = document.getElementById("trial-queue-status");
+    if (!el || !SS.getTrialQueueStats) return;
+    const st = SS.getTrialQueueStats();
+    const a = st.localArchiveBySheet;
+    const pendingPart = st.pendingTotal > 0
+      ? `${st.pendingTotal} queued for Sheet`
+      : "0 queued (all synced)";
+    el.textContent = `${pendingPart} · Local archive: ${a.EarTrials} Ear · ${a.SingTrials} Sing · ${a.SongTakes} Song`;
+    el.className = `sync-status${st.pendingTotal === 0 && st.localArchiveTotal > 0 ? " is-ok" : ""}`;
+  }
+
+  function downloadTrialCsv(sheetName, filePrefix) {
+    if (!SS.exportLocalTrialsCsv) return;
+    const csv = SS.exportLocalTrialsCsv(sheetName);
+    const lines = csv ? csv.split("\n").length - 1 : 0;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${filePrefix}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const el = document.getElementById("trial-queue-status");
+    if (el) {
+      el.textContent = `⬇ Exported ${lines} ${sheetName} row${lines === 1 ? "" : "s"} to CSV!`;
+      el.className = "sync-status is-ok";
+    }
+  }
+
   function openSyncModal() {
     const cfg = SS.loadSyncConfig();
     document.getElementById("sync-url-input").value = cfg.url;
@@ -519,6 +549,7 @@
       status.textContent = "Not configured yet — progress is saved locally on this device.";
     }
 
+    refreshTrialTelemetryStatus();
     document.getElementById("sync-backdrop").classList.remove("hidden");
   }
 
@@ -587,10 +618,11 @@
 
     document.getElementById("sync-push-btn").addEventListener("click", async () => {
       readSyncInputs();
-      setSyncStatus("Pushing studio state to Google Sheet…");
+      setSyncStatus("Pushing studio state & queued trials to Google Sheet…");
       try {
         await SS.pushToCloud();
         setSyncStatus("✓ Pushed to Google Sheet!", "ok");
+        refreshTrialTelemetryStatus();
         renderAll();
       } catch (err) {
         setSyncStatus(`Push failed: ${err.message}`, "err");
@@ -607,6 +639,16 @@
       } catch (err) {
         setSyncStatus(`Pull failed: ${err.message}`, "err");
       }
+    });
+
+    document.getElementById("export-ear-csv-btn").addEventListener("click", () => {
+      downloadTrialCsv("EarTrials", "music_studio_ear_trials");
+    });
+    document.getElementById("export-sing-csv-btn").addEventListener("click", () => {
+      downloadTrialCsv("SingTrials", "music_studio_sing_trials");
+    });
+    document.getElementById("export-song-csv-btn").addEventListener("click", () => {
+      downloadTrialCsv("SongTakes", "music_studio_song_takes");
     });
 
     document.getElementById("export-backup-btn").addEventListener("click", () => {

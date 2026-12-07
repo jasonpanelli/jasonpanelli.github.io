@@ -775,6 +775,23 @@
         goldCrown: earnedGoldCrown
       });
     }
+    if (window.StudioState && window.StudioState.logSingTrialRaw) {
+      const validCents = score.notes.map((n) => n.cents).filter((c) => typeof c === "number");
+      const medBias = validCents.length > 0 ? Math.round(PE.median(validCents)) : null;
+      window.StudioState.logSingTrialRaw({
+        app: settings.mode === "echo" ? "delayed_echo" : "sightsing",
+        stageOrDrill: stage.id,
+        echoDelaySec: settings.mode === "echo" ? settings.echoDelaySec : "",
+        rootNote: PE.midiToDisplayName(currentRootMidi),
+        targetMidis: sequenceMidis,
+        targetSolfege: sequenceOffsets.map((o) => SOLFEGE_NAMES[((o % 12) + 12) % 12]),
+        inTunePct: score.overallPct,
+        medianAbsErr: score.medianAbsErr,
+        medianBias: medBias,
+        noteErrorsCents: score.notes.map((n) => (n.cents === null ? "" : n.cents)),
+        resultTier: isPerfect ? "clean" : "miss"
+      });
+    }
 
     lastTake = { rec, points, score, isPerfect };
     document.getElementById("sing-btn").classList.add("hidden");

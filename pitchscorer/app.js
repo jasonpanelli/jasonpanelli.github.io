@@ -30,6 +30,7 @@
   let userPoints = null;
   let userName = "";
   let userStartOffsetSec = 0; // Non-zero when recording a loop section starting at t > 0
+  let lastTakeMeta = { mode: "bounce", startSec: 0, endSec: null, speed: 1, refBlend: 0, echoHoldSec: "" };
 
   let currentScore = null;
   let lastStudioRes = null;     // { fullDelta, improvedPhrases, phraseMap }
@@ -293,6 +294,14 @@
       userAudioBuffer = await decodeAudioFile(file);
       userName = file.name;
       userStartOffsetSec = 0;
+      lastTakeMeta = {
+        mode: "bounce",
+        startSec: 0,
+        endSec: userAudioBuffer.duration,
+        speed: 1,
+        refBlend: 0,
+        echoHoldSec: ""
+      };
 
       userPoints = await PE.extractPitchContour(userAudioBuffer, {
         hopMs: 20,
@@ -436,6 +445,25 @@
         bridgeHigh: settings.bridgeHigh,
         isFullTake: userStartOffsetSec === 0
       });
+      if (window.StudioState.logSongTakeRaw) {
+        window.StudioState.logSongTakeRaw({
+          songName: refName || "Risk It All",
+          mode: lastTakeMeta.mode,
+          startSec: lastTakeMeta.startSec,
+          endSec: lastTakeMeta.endSec,
+          speed: lastTakeMeta.speed,
+          refBlend: lastTakeMeta.refBlend,
+          echoHoldSec: lastTakeMeta.echoHoldSec,
+          inTunePct: currentScore.inTunePct,
+          closeOrBetterPct: currentScore.closeOrBetterPct,
+          medianAbsErr: currentScore.medianAbsErr,
+          medianBias: currentScore.medianBias,
+          evalNotes: currentScore.evaluatedNotes ?? "",
+          skippedShort: currentScore.skippedShortNotes ?? "",
+          slowScoops: currentScore.slowScoopCount ?? "",
+          holdDrifts: currentScore.holdDriftCount ?? ""
+        });
+      }
     }
 
     showError("");
@@ -1584,6 +1612,14 @@
         echoBtn.classList.remove("is-active");
         echoBtn.textContent = "🗣️ Echo Drill";
         const hasInst = Boolean(instAudioBuffer || instFileUrl);
+        lastTakeMeta = {
+          mode: "echo_drill",
+          startSec,
+          endSec: startSec + durSec,
+          speed,
+          refBlend: 0,
+          echoHoldSec: songEchoDelaySec
+        };
         beginLiveRecordingSession({
           startSec,
           durSec,
@@ -1642,6 +1678,14 @@
     }
 
     const { startSec, durSec, speed, blend } = getLiveLoopBounds();
+    lastTakeMeta = {
+      mode: "live",
+      startSec,
+      endSec: startSec + durSec,
+      speed,
+      refBlend: blend,
+      echoHoldSec: ""
+    };
     await beginLiveRecordingSession({ startSec, durSec, speed, blend, allowRefFallback: true });
   }
 

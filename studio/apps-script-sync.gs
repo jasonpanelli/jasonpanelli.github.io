@@ -15,6 +15,43 @@
 
 const SYNC_TOKEN = "change-me-to-your-secret-passphrase";
 
+const TRIAL_SCHEMAS = {
+  EarTrials: [
+    "TrialId", "Timestamp", "Date", "SessionId", "TrialInSession",
+    "Mode", "WarmupPhase", "StageId", "Key", "RootMidi",
+    "CadencePlayed", "Speed", "TargetOffsets", "TargetSolfege", "GuessedSolfege",
+    "IsPerfect", "NoteAcc", "RtMs", "Replays", "FatigueTier"
+  ],
+  SingTrials: [
+    "TrialId", "Timestamp", "Date", "SessionId", "App",
+    "StageOrDrill", "EchoDelaySec", "RootNote", "TargetMidis", "TargetSolfege",
+    "InTunePct", "MedianAbsErr", "MedianBias", "NoteErrorsCents", "ResultTier"
+  ],
+  SongTakes: [
+    "TrialId", "Timestamp", "Date", "SongName", "Mode",
+    "StartSec", "EndSec", "Speed", "RefBlend", "EchoHoldSec",
+    "InTunePct", "CloseOrBetterPct", "MedianAbsErr", "MedianBias",
+    "EvalNotes", "SkippedShort", "SlowScoops", "HoldDrifts"
+  ]
+};
+
+function appendBatchRows(ss, sheetName, rows) {
+  const headers = TRIAL_SCHEMAS[sheetName];
+  if (!headers || !Array.isArray(rows) || rows.length === 0) return 0;
+  const sheet = getOrCreateSheet(ss, sheetName, headers);
+  const normalized = rows.map((r) => {
+    const out = new Array(headers.length);
+    for (let i = 0; i < headers.length; i++) {
+      const val = Array.isArray(r) ? r[i] : (r && r[headers[i]] !== undefined ? r[headers[i]] : "");
+      out[i] = val === null || val === undefined ? "" : val;
+    }
+    return out;
+  });
+  const startRow = sheet.getLastRow() + 1;
+  sheet.getRange(startRow, 1, normalized.length, headers.length).setValues(normalized);
+  return normalized.length;
+}
+
 function getOrCreateSheet(ss, name, headers) {
   let sheet = ss.getSheetByName(name);
   if (!sheet) {
@@ -74,16 +111,18 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  const lock = LockService.getScriptLock();
   try {
     const body = JSON.parse(e.postData.contents);
     if (SYNC_TOKEN && body.token !== SYNC_TOKEN) {
       return jsonOut({ error: "Invalid sync passphrase." });
     }
 
+    lock.waitLock(15000);
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const stateSheet = getOrCreateSheet(ss, "State", ["Key", "UpdatedAt", "JSON"]);
 
     if (body.backup) {
+      const stateSheet = getOrCreateSheet(ss, "State", ["Key", "UpdatedAt", "JSON"]);
       stateSheet.getRange("A2:C2").setValues([[
         "studio_backup",
         new Date().toISOString(),
@@ -106,8 +145,26 @@ function doPost(e) {
       ]);
     }
 
-    return jsonOut({ ok: true, savedAt: Date.now() });
+    // Batched lossless raw trial rows (EarTrials, SingTrials, SongTakes)
+    const written = {};
+    if (body.trialBatches && typeof body.trialBatches === "object") {
+      Object.keys(TRIAL_SCHEMAS).forEach((sheetName) => {
+        const rows = body.trialBatches[sheetName];
+        if (Array.isArray(rows) && rows.length > 0) {
+          written[sheetName] = appendBatchRows(ss, sheetName, rows);
+        }
+      });
+    }
+
+    return jsonOut({ ok: true, written, savedAt: Date.now() });
   } catch (err) {
     return jsonOut({ error: String(err) });
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
   }
+}
+
+// Run once from the Apps Script toolbar if you ever need to prompt Drive read authorization
+function authorizeDrive() {
+  Logger.log(DriveApp.getRootFolder().getName());
 }
