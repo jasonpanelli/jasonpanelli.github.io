@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <title>Music Studio Hub</title>
   <link rel="stylesheet" href="style.css?v=8" />
-  <script src="../shared/studio-state.js?v=8"></script>
+  <script src="../shared/studio-state.js?v=9"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -452,6 +452,7 @@
         <div class="sync-group">
           <span class="sync-label">Raw Trial Telemetry (LLM / Analysis Data)</span>
           <div id="trial-queue-status" class="sync-status">Checking trial logs…</div>
+          <button id="backfill-trials-btn" class="btn btn-primary btn-sm" type="button">↑ Sync Local Archive to Sheet</button>
           <div class="sync-btn-row">
             <button id="export-ear-csv-btn" class="btn btn-secondary btn-sm" type="button">⬇ Ear CSV</button>
             <button id="export-sing-csv-btn" class="btn btn-secondary btn-sm" type="button">⬇ Sing CSV</button>
@@ -474,6 +475,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

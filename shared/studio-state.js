@@ -920,9 +920,13 @@
       const data = await res.json();
       if (data && data.error) throw new Error(data.error);
 
+      if (!data || !data.written || typeof data.written !== "object") {
+        throw new Error("Apps Script is still on an older version — paste studio/apps-script-sync.gs and deploy a New Version.");
+      }
+
       stripFlushedIds(sentIds);
       saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
-      return { flushed: sentIds.size, written: data.written || {} };
+      return { flushed: sentIds.size, written: data.written };
     } finally {
       isFlushingTrials = false;
     }
@@ -950,6 +954,51 @@
   function csvEscape(v) {
     const s = v === null || v === undefined ? "" : String(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  async function backfillArchiveToCloud() {
+    const cfg = loadSyncConfig();
+    if (!cfg.url) throw new Error("No Google Apps Script Web App URL configured.");
+    const arc = loadLocalArchive();
+    const sheetNames = Object.keys(TRIAL_SCHEMAS);
+    const totalRows = sheetNames.reduce((s, n) => s + (arc[n]?.length || 0), 0);
+    if (totalRows === 0) return { sent: 0, writtenTotal: 0, writtenBySheet: {} };
+
+    let sent = 0;
+    let writtenTotal = 0;
+    const writtenBySheet = {};
+    const sentIds = new Set();
+
+    for (const sheetName of sheetNames) {
+      const rows = arc[sheetName] || [];
+      for (let i = 0; i < rows.length; i += 200) {
+        const slice = rows.slice(i, i + 200);
+        const res = await fetch(cfg.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "push",
+            token: cfg.token,
+            trialBatches: { [sheetName]: slice }
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && data.error) throw new Error(data.error);
+        if (!data || !data.written || typeof data.written !== "object") {
+          throw new Error("Apps Script is still on an older version — paste studio/apps-script-sync.gs and deploy a New Version.");
+        }
+        const w = Number(data.written[sheetName]) || 0;
+        writtenBySheet[sheetName] = (writtenBySheet[sheetName] || 0) + w;
+        writtenTotal += w;
+        sent += slice.length;
+        slice.forEach((r) => sentIds.add(r.TrialId));
+      }
+    }
+
+    if (sentIds.size > 0) stripFlushedIds(sentIds);
+    saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
+    return { sent, writtenTotal, writtenBySheet };
   }
 
   function exportLocalTrialsCsv(sheetName = "EarTrials") {
@@ -1026,9 +1075,10 @@
       const data = await res.json();
       if (data && data.error) throw new Error(data.error);
 
-      if (sentIds.size > 0) stripFlushedIds(sentIds);
+      const trialsConfirmed = Boolean(data && data.written && typeof data.written === "object");
+      if (sentIds.size > 0 && trialsConfirmed) stripFlushedIds(sentIds);
       saveSyncConfig({ ...cfg, lastSyncAt: Date.now() });
-      return data;
+      return { ...data, trialsConfirmed, trialsPendingOldScript: sentIds.size > 0 && !trialsConfirmed };
     } finally {
       if (sentIds.size > 0) isFlushingTrials = false;
     }
@@ -1404,6 +1454,7 @@
     logSingTrialRaw,
     logSongTakeRaw,
     flushTrialQueue,
+    backfillArchiveToCloud,
     getTrialQueueStats,
     exportLocalTrialsCsv,
     getStudioSnapshot

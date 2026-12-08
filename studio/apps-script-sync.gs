@@ -39,14 +39,32 @@ function appendBatchRows(ss, sheetName, rows) {
   const headers = TRIAL_SCHEMAS[sheetName];
   if (!headers || !Array.isArray(rows) || rows.length === 0) return 0;
   const sheet = getOrCreateSheet(ss, sheetName, headers);
-  const normalized = rows.map((r) => {
+
+  // Deduplicate by TrialId (column A) so retries and archive backfills never create duplicates
+  const existingIds = {};
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    const idVals = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < idVals.length; i++) {
+      const id = idVals[i][0];
+      if (id !== "" && id !== null && id !== undefined) existingIds[String(id)] = true;
+    }
+  }
+
+  const normalized = [];
+  for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+    const r = rows[rIdx];
+    const tid = Array.isArray(r) ? r[0] : (r && r.TrialId !== undefined ? r.TrialId : "");
+    if (tid && existingIds[String(tid)]) continue;
+    if (tid) existingIds[String(tid)] = true;
     const out = new Array(headers.length);
     for (let i = 0; i < headers.length; i++) {
       const val = Array.isArray(r) ? r[i] : (r && r[headers[i]] !== undefined ? r[headers[i]] : "");
       out[i] = val === null || val === undefined ? "" : val;
     }
-    return out;
-  });
+    normalized.push(out);
+  }
+  if (normalized.length === 0) return 0;
   const startRow = sheet.getLastRow() + 1;
   sheet.getRange(startRow, 1, normalized.length, headers.length).setValues(normalized);
   return normalized.length;

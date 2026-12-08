@@ -499,21 +499,56 @@
     el.className = `sync-status${st.pendingTotal === 0 && st.localArchiveTotal > 0 ? " is-ok" : ""}`;
   }
 
-  function downloadTrialCsv(sheetName, filePrefix) {
+  async function downloadTrialCsv(sheetName, filePrefix) {
     if (!SS.exportLocalTrialsCsv) return;
     const csv = SS.exportLocalTrialsCsv(sheetName);
     const lines = csv ? csv.split("\n").length - 1 : 0;
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${filePrefix}_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `${filePrefix}_${new Date().toISOString().slice(0, 10)}.csv`;
     const el = document.getElementById("trial-queue-status");
-    if (el) {
-      el.textContent = `⬇ Exported ${lines} ${sheetName} row${lines === 1 ? "" : "s"} to CSV!`;
-      el.className = "sync-status is-ok";
+
+    // 1) On iOS / mobile PWAs where <a download> on blobs is ignored, use native Share Sheet!
+    try {
+      const isTouch = typeof navigator !== "undefined" && (navigator.maxTouchPoints > 0 || /iPhone|iPad|iPod/i.test(navigator.userAgent));
+      if (isTouch && typeof File !== "undefined" && navigator.share && navigator.canShare) {
+        const file = new File([csv], filename, { type: "text/csv;charset=utf-8" });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: filename });
+          if (el) {
+            el.textContent = `✓ Shared ${lines} ${sheetName} row${lines === 1 ? "" : "s"}!`;
+            el.className = "sync-status is-ok";
+          }
+          return;
+        }
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") return; // User dismissed Share Sheet
+    }
+
+    // 2) Standard desktop / browser download (append to body for Safari compatibility)
+    try {
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      if (el) {
+        el.textContent = `⬇ Exported ${lines} ${sheetName} row${lines === 1 ? "" : "s"} to CSV!`;
+        el.className = "sync-status is-ok";
+      }
+    } catch {
+      // 3) Clipboard fallback if downloads are blocked
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(csv);
+        if (el) {
+          el.textContent = `📋 Copied ${lines} ${sheetName} rows to clipboard!`;
+          el.className = "sync-status is-ok";
+        }
+      }
     }
   }
 
@@ -605,8 +640,12 @@
       readSyncInputs();
       setSyncStatus("Pushing studio state & queued trials to Google Sheet…");
       try {
-        await SS.pushToCloud();
-        setSyncStatus("✓ Pushed to Google Sheet!", "ok");
+        const res = await SS.pushToCloud();
+        if (res && res.trialsPendingOldScript) {
+          setSyncStatus("✓ State pushed — redeploy Apps Script (New Version) to sync raw trial tabs!", "err");
+        } else {
+          setSyncStatus("✓ Pushed to Google Sheet!", "ok");
+        }
         refreshTrialTelemetryStatus();
         renderAll();
       } catch (err) {
@@ -625,6 +664,35 @@
         setSyncStatus(`Pull failed: ${err.message}`, "err");
       }
     });
+
+    const backfillBtn = document.getElementById("backfill-trials-btn");
+    if (backfillBtn) {
+      backfillBtn.addEventListener("click", async () => {
+        readSyncInputs();
+        const el = document.getElementById("trial-queue-status");
+        if (el) {
+          el.textContent = "Syncing local trial archive to Google Sheet…";
+          el.className = "sync-status";
+        }
+        try {
+          const res = await SS.backfillArchiveToCloud();
+          if (res.sent === 0) {
+            if (el) {
+              el.textContent = "No local trials archived on this device yet.";
+              el.className = "sync-status";
+            }
+          } else if (el) {
+            el.textContent = `✓ Synced ${res.writtenTotal} new rows (${res.sent} checked, duplicates skipped)!`;
+            el.className = "sync-status is-ok";
+          }
+        } catch (err) {
+          if (el) {
+            el.textContent = `Sync failed: ${err.message}`;
+            el.className = "sync-status is-err";
+          }
+        }
+      });
+    }
 
     document.getElementById("export-ear-csv-btn").addEventListener("click", () => {
       downloadTrialCsv("EarTrials", "music_studio_ear_trials");
