@@ -715,7 +715,13 @@
       return;
     }
 
-    const points = await PE.extractPitchContour(rec.audioBuffer, { hopMs: 20, smoothRadius: 2 });
+    const range = getRangeBounds();
+    const points = await PE.extractPitchContour(rec.audioBuffer, {
+      hopMs: 20,
+      smoothRadius: 2,
+      minFreq: PE.midiToFreq(range.min - 4),
+      maxFreq: PE.midiToFreq(range.max + 3)
+    });
     const score = PE.scoreFreeScale(points, sequenceMidis, {
       inTuneCents: settings.toleranceCents,
       closeCents: settings.toleranceCents + 20

@@ -107,6 +107,33 @@
       }
     }
 
+    // Guard against harmonic lock-on (2x/3x harmonic dip on low chest notes):
+    // If the first dip is only moderate (>0.045) while a 2x or 3x period lag is
+    // dramatically cleaner (<65% of its CMNDF value), snap to the true fundamental.
+    if (tauEstimate !== -1 && cmnd[tauEstimate] > 0.045) {
+      let bestSubTau = tauEstimate;
+      let bestSubVal = cmnd[tauEstimate];
+      for (const mult of [2, 3]) {
+        const center = Math.round(tauEstimate * mult);
+        if (center > maxTau - 2) continue;
+        const lo = Math.max(minTau, center - 3);
+        const hi = Math.min(maxTau, center + 3);
+        let localTau = center;
+        let localVal = cmnd[center];
+        for (let t = lo; t <= hi; t++) {
+          if (cmnd[t] < localVal) {
+            localVal = cmnd[t];
+            localTau = t;
+          }
+        }
+        if (localVal < cmnd[tauEstimate] * 0.65 && localVal < bestSubVal) {
+          bestSubVal = localVal;
+          bestSubTau = localTau;
+        }
+      }
+      tauEstimate = bestSubTau;
+    }
+
     // Fallback to global minimum if reasonably periodic
     if (tauEstimate === -1) {
       let bestTau = minTau;
