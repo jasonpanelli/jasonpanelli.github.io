@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Solfege Ear Trainer</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
-  <script src="../shared/studio-state.js?v=9"></script>
+  <script src="../shared/studio-state.js?v=10"></script>
   <script src="fatigue.js?v=6"></script>
 </head>
 <body>
@@ -282,7 +282,7 @@
             <span id="cadence-hint" class="setting-hint">Auto-fade</span>
           </div>
           <div id="cadence-freq-control" class="segmented-control cols-4" role="radiogroup" aria-label="Cadence frequency">
-            <button type="button" class="seg-btn" data-cadence-freq="auto">Auto-Fade</button>
+            <button type="button" class="seg-btn" data-cadence-freq="auto">Auto</button>
             <button type="button" class="seg-btn" data-cadence-freq="every">Every Q</button>
             <button type="button" class="seg-btn" data-cadence-freq="keychange">Key Chg</button>
             <button type="button" class="seg-btn" data-cadence-freq="manual">Off</button>
@@ -373,9 +373,10 @@
         <div class="setting-group">
           <div class="setting-header">
             <label class="setting-title">Sequence Length</label>
-            <span class="setting-hint">Always starts on do (G2–G5)</span>
+            <span class="setting-hint">Free-entry in key (G2–G5)</span>
           </div>
-          <div id="length-control" class="segmented-control cols-3" role="radiogroup" aria-label="Number of notes">
+          <div id="length-control" class="segmented-control cols-4" role="radiogroup" aria-label="Number of notes">
+            <button type="button" class="seg-btn" data-length="1">1 Note</button>
             <button type="button" class="seg-btn" data-length="2">2 Notes</button>
             <button type="button" class="seg-btn" data-length="3">3 Notes</button>
             <button type="button" class="seg-btn" data-length="4">4 Notes</button>
@@ -396,7 +397,7 @@
         <!-- Allowed Notes -->
         <div class="setting-group">
           <div class="setting-header">
-            <label class="setting-title">Allowed Notes (Notes 2–N)</label>
+            <label class="setting-title">Allowed Notes</label>
             <span id="allowed-count-hint" class="setting-hint">7 degrees</span>
           </div>
           <div class="preset-row" id="preset-row">
@@ -423,6 +424,14 @@
 
         <!-- Extra Toggles -->
         <div class="setting-group">
+          <label class="toggle-row">
+            <div>
+              <span class="toggle-title">Start on do (Custom anchor only)</span>
+              <span class="toggle-sub">Lock Note 1 to root do in Custom mode (staged curriculum is always free-entry)</span>
+            </div>
+            <input type="checkbox" id="toggle-start-on-do" />
+          </label>
+
           <label class="toggle-row">
             <div>
               <span class="toggle-title">Allow immediate pitch repeats</span>
@@ -464,6 +473,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

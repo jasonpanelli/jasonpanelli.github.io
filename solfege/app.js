@@ -70,133 +70,134 @@ const MAJOR_DEGREES    = [0, 2, 4, 5, 7, 9, 11];
 const BORROWED_DEGREES = [0, 2, 3, 4, 5, 7, 8, 9, 10, 11];
 const ALL_12_DEGREES   = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
-// All 13 Stages matching your ear-training roadmap
+// All 13 Stages — Functional Key-Sense Roadmap (Cadence establishes do; all notes free-entry!)
 const STAGES = [
   {
-    id: "stage-1",
+    id: "ks-1",
     num: 1,
-    phase: "Phase 1 · 2-Note Foundations",
-    name: "2-Note Major Scale",
-    description: "Major scale notes only (do to high do)",
-    length: 2,
+    phase: "Phase 1 · 1-Note Key Sense",
+    name: "1-Note Major Scale",
+    description: "Cadence → 1 mystery note (do to ↑do, no do anchor)",
+    length: 1,
     offsets: [0, 2, 4, 5, 7, 9, 11, 12]
   },
   {
-    id: "stage-2",
+    id: "ks-2",
     num: 2,
-    phase: "Phase 1 · 2-Note Foundations",
-    name: "2-Note Chromatic (All 12)",
-    description: "All 12 chromatic notes (do to high do)",
-    length: 2,
-    offsets: buildOffsets(ALL_12_DEGREES, 0, 12)
+    phase: "Phase 1 · 1-Note Key Sense",
+    name: "1-Note Full Range",
+    description: "Cadence → 1 note across low so to ↑do",
+    length: 1,
+    offsets: buildOffsets(MAJOR_DEGREES, -5, 12)
   },
   {
-    id: "stage-3",
+    id: "ks-3",
     num: 3,
-    phase: "Phase 2 · 3-Note Diatonic (Above Do)",
-    name: "3-Note Major Triad",
-    description: "do, mi, so (above do only)",
-    length: 3,
-    offsets: [0, 4, 7]
-  },
-  {
-    id: "stage-4",
-    num: 4,
-    phase: "Phase 2 · 3-Note Diatonic (Above Do)",
-    name: "3-Note Major Pentatonic",
-    description: "do, re, mi, so, la (above do only)",
-    length: 3,
+    phase: "Phase 2 · 2-Note Free Entry",
+    name: "2-Note Major Pentatonic",
+    description: "do, re, mi, so, la (neither note forced to be do)",
+    length: 2,
     offsets: [0, 2, 4, 7, 9]
   },
   {
-    id: "stage-5",
-    num: 5,
-    phase: "Phase 2 · 3-Note Diatonic (Above Do)",
-    name: "3-Note Tetrachord + 5th",
-    description: "do, re, mi, fa, so (above do only)",
-    length: 3,
+    id: "ks-4",
+    num: 4,
+    phase: "Phase 2 · 2-Note Free Entry",
+    name: "2-Note Pentachord (do–so)",
+    description: "do, re, mi, fa, so (locks mi↔fa without do crutch)",
+    length: 2,
     offsets: [0, 2, 4, 5, 7]
   },
   {
-    id: "stage-6",
+    id: "ks-5",
+    num: 5,
+    phase: "Phase 2 · 2-Note Free Entry",
+    name: "2-Note Full Upper Octave",
+    description: "do to ↑do (2 unanchored notes + leaps)",
+    length: 2,
+    offsets: [0, 2, 4, 5, 7, 9, 11, 12]
+  },
+  {
+    id: "ks-6",
     num: 6,
-    phase: "Phase 2 · 3-Note Diatonic (Above Do)",
-    name: "3-Note Full Upper Octave",
-    description: "do, re, mi, fa, so, la, ti, high do",
+    phase: "Phase 2 · 2-Note Free Entry",
+    name: "2-Note Below & Above Do",
+    description: "low so to ↑do (unanchored across do)",
+    length: 2,
+    offsets: buildOffsets(MAJOR_DEGREES, -5, 12)
+  },
+  {
+    id: "ks-7",
+    num: 7,
+    phase: "Phase 3 · 3-Note Diatonic Melodies",
+    name: "3-Note Upper Octave",
+    description: "3 unanchored major notes (do to ↑do)",
     length: 3,
     offsets: [0, 2, 4, 5, 7, 9, 11, 12]
   },
   {
-    id: "stage-7",
-    num: 7,
-    phase: "Phase 3 · 3-Note Below the Root",
-    name: "3-Note Dominant Anchor",
-    description: "low so, low ti, do, re, mi",
-    length: 3,
-    offsets: [-5, -1, 0, 2, 4]
-  },
-  {
-    id: "stage-8",
+    id: "ks-8",
     num: 8,
-    phase: "Phase 3 · 3-Note Below the Root",
-    name: "3-Note Below & Above Do",
-    description: "Full diatonic range (low so to high do)",
+    phase: "Phase 3 · 3-Note Diatonic Melodies",
+    name: "3-Note Full Diatonic",
+    description: "3 unanchored notes (low so to ↑do)",
     length: 3,
     offsets: buildOffsets(MAJOR_DEGREES, -5, 12)
   },
   {
-    id: "stage-9",
+    id: "ks-9",
     num: 9,
-    phase: "Phase 4 · 3-Note Chromatic",
-    name: "3-Note Borrowed Minor",
-    description: "Diatonic + me (♭3), le (♭6), te (♭7) (±1 oct)",
-    length: 3,
-    offsets: buildOffsets(BORROWED_DEGREES, -12, 12)
+    phase: "Phase 4 · Chromatic in Key",
+    name: "1-Note All 12 Chromatic",
+    description: "Cadence → 1 chromatic note (adds ra, me, se, le, te)",
+    length: 1,
+    offsets: buildOffsets(ALL_12_DEGREES, 0, 12)
   },
   {
-    id: "stage-10",
+    id: "ks-10",
     num: 10,
-    phase: "Phase 4 · 3-Note Chromatic",
+    phase: "Phase 4 · Chromatic in Key",
+    name: "2-Note Borrowed Minor",
+    description: "Diatonic + me (♭3), le (♭6), te (♭7) (low so–↑do)",
+    length: 2,
+    offsets: buildOffsets(BORROWED_DEGREES, -5, 12)
+  },
+  {
+    id: "ks-11",
+    num: 11,
+    phase: "Phase 4 · Chromatic in Key",
     name: "3-Note All 12 Chromatic",
-    description: "All 12 notes (adds ra ♭2 & se ♭5) (±1 oct)",
+    description: "3 unanchored chromatic notes (±1 oct)",
     length: 3,
     offsets: buildOffsets(ALL_12_DEGREES, -12, 12)
   },
   {
-    id: "stage-11",
-    num: 11,
-    phase: "Phase 5 · 4-Note Goal",
-    name: "4-Note Full Diatonic",
-    description: "Major scale notes within ±1 octave of do",
-    length: 4,
-    offsets: buildOffsets(MAJOR_DEGREES, -12, 12)
-  },
-  {
-    id: "stage-12",
+    id: "ks-12",
     num: 12,
-    phase: "Phase 5 · 4-Note Goal",
-    name: "4-Note Borrowed Minor",
-    description: "Diatonic + me (♭3), le (♭6), te (♭7) (±1 oct)",
+    phase: "Phase 5 · 4-Note Melodic Mastery",
+    name: "4-Note Full Diatonic",
+    description: "4 unanchored major notes (low so to ↑do)",
     length: 4,
-    offsets: buildOffsets(BORROWED_DEGREES, -12, 12)
+    offsets: buildOffsets(MAJOR_DEGREES, -5, 12)
   },
   {
-    id: "stage-13",
+    id: "ks-13",
     num: 13,
-    phase: "Phase 5 · 4-Note Goal",
-    name: "4-Note All 12 Chromatic (Goal)",
-    description: "All 12 chromatic notes within ±1 octave of do",
+    phase: "Phase 5 · 4-Note Melodic Mastery",
+    name: "4-Note All 12 Chromatic",
+    description: "4 unanchored chromatic notes (±1 oct)",
     length: 4,
     offsets: buildOffsets(ALL_12_DEGREES, -12, 12)
   }
 ];
 
 const DEFAULT_SETTINGS = {
-  activeStageId: "stage-1", // "stage-1".."stage-13" or "custom"
-  customLength: 3,
-  customRegister: "both",   // "above" | "plagal" | "both"
-  customOffsets: buildOffsets(MAJOR_DEGREES, -12, 12),
-  cadenceFreq: "auto",      // "auto" | "every" | "keychange" | "manual"
+  activeStageId: "ks-1",    // "ks-1".."ks-13" or "custom"
+  customLength: 2,
+  customStartOnDo: false,   // Optional legacy anchor for Custom mode only
+  customRegister: "above",  // "above" | "plagal" | "both"
+  customOffsets: buildOffsets(MAJOR_DEGREES, 0, 12),
+  cadenceFreq: "auto",      // "auto" (1-Note: Every Q; 2-4 Note: Key Chg) | "every" | "keychange" | "manual"
   cadenceType: "full",      // "full" | "tonic"
   keyMode: "every5",        // "every5" | "every10" | "every1" | "fixed"
   fixedKey: "0",            // "0".."11"
@@ -214,11 +215,11 @@ const DEFAULT_SETTINGS = {
 let settings = loadSettings();
 let progressMap = loadProgress();
 
-let sequence = [];            // MIDI numbers [root, n2, ...]
-let sequenceOffsets = [];     // Signed offsets [0, off2, ...]
-let guesses = [];             // Semitone guesses [0, g2, ...]
+let sequence = [];            // MIDI numbers [n1, ...]
+let sequenceOffsets = [];     // Signed offsets [off1, ...]
+let guesses = [];             // Semitone guesses [g1, ...]
 let slotReplayCounts = [];    // Individual note replays before Confirm (fluency signal)
-let activeSlot = 1;
+let activeSlot = 0;
 let isConfirmed = false;
 let clearDataArmed = false;
 
@@ -408,18 +409,26 @@ function loadSettings() {
 
     const validStageIds = new Set(["custom", ...STAGES.map((s) => s.id)]);
     const activeStageId = validStageIds.has(p.activeStageId) ? p.activeStageId : DEFAULT_SETTINGS.activeStageId;
-    const customLength = [2, 3, 4].includes(p.customLength) ? p.customLength : DEFAULT_SETTINGS.customLength;
+    const customLength = [1, 2, 3, 4].includes(p.customLength) ? p.customLength : DEFAULT_SETTINGS.customLength;
+    const customStartOnDo = Boolean(p.customStartOnDo);
     const customRegister = REGISTER_BOUNDS[p.customRegister] ? p.customRegister : DEFAULT_SETTINGS.customRegister;
     const customOffsets = Array.isArray(p.customOffsets)
       ? [...new Set(p.customOffsets.filter((n) => Number.isInteger(n) && n >= -12 && n <= 12))].sort((a, b) => a - b)
       : [...DEFAULT_SETTINGS.customOffsets];
 
+    // If migrating from legacy stage-1..stage-13, reset cadenceFreq to "auto" so Phase 1 plays Every Q
+    const migratedFromLegacy = Boolean(p.activeStageId && !validStageIds.has(p.activeStageId));
+    const cadenceFreq = migratedFromLegacy
+      ? "auto"
+      : (["auto", "every", "keychange", "manual"].includes(p.cadenceFreq) ? p.cadenceFreq : "auto");
+
     return {
       activeStageId,
       customLength,
+      customStartOnDo,
       customRegister,
       customOffsets: customOffsets.length > 0 ? customOffsets : [...DEFAULT_SETTINGS.customOffsets],
-      cadenceFreq: ["auto", "every", "keychange", "manual"].includes(p.cadenceFreq) ? p.cadenceFreq : "auto",
+      cadenceFreq,
       cadenceType: ["full", "tonic"].includes(p.cadenceType) ? p.cadenceType : "full",
       keyMode: ["every5", "every10", "every1", "fixed"].includes(p.keyMode) ? p.keyMode : "every5",
       fixedKey: /^\d+$/.test(String(p.fixedKey)) && Number(p.fixedKey) >= 0 && Number(p.fixedKey) <= 11
@@ -627,9 +636,20 @@ function getActiveStage() {
 }
 
 function getActiveLength() {
-  if (warmupActive && sequenceWarmupPhase === "anchor") return 2;
+  if (warmupActive && sequenceWarmupPhase === "anchor") return 1;
   const st = getActiveStage();
   return st ? st.length : settings.customLength;
+}
+
+function isStartOnDo() {
+  if (warmupActive && sequenceWarmupPhase === "anchor") return false;
+  const st = getActiveStage();
+  if (st) return Boolean(st.startOnDo);
+  return Boolean(settings.customStartOnDo && settings.customLength >= 2);
+}
+
+function getFirstInputSlot() {
+  return isStartOnDo() ? 1 : 0;
 }
 
 function getActiveOffsets() {
@@ -658,28 +678,21 @@ function getBlockSize() {
   return Infinity; // fixed
 }
 
-function getAutoFadePhase(n) {
-  if (n < 50) {
+function getAutoFadePhase() {
+  const len = getActiveLength();
+  if (len === 1) {
     return {
-      name: "Acquisition (1–50)",
+      name: "1-Note Key Sense (Every Q)",
       cadenceFreq: "every",
-      cadenceType: "full",
-      desc: "Plays a full I–IV–V–I cadence before every question so your ear locks onto the scale degrees."
-    };
-  }
-  if (n < 150) {
-    return {
-      name: "Consolidation (51–150)",
-      cadenceFreq: "keychange",
-      cadenceType: "full",
-      desc: "Plays I–IV–V–I once on each key change so you hold the tonal center across the block."
+      cadenceType: settings.cadenceType || "full",
+      desc: "Plays a cadence before every 1-note prompt (ToneDear / Functional Ear style) so every note is judged directly against the key center."
     };
   }
   return {
-    name: "Mastery Check (151–200+)",
+    name: "Multi-Note Retention (Key Change)",
     cadenceFreq: "keychange",
-    cadenceType: "tonic",
-    desc: "Plays a single tonic I chord on key changes to test independent tonal retention."
+    cadenceType: settings.cadenceType || "full",
+    desc: "Plays the cadence once on each key change so you hold the internalized key map across the block."
   };
 }
 
@@ -688,8 +701,7 @@ function getEffectiveCadencePolicy() {
     return { freq: "every", type: "full" };
   }
   if (settings.cadenceFreq === "auto") {
-    const metrics = computeProgressMetrics(settings.activeStageId);
-    const phase = getAutoFadePhase(metrics.n);
+    const phase = getAutoFadePhase();
     return { freq: phase.cadenceFreq, type: phase.cadenceType };
   }
   return { freq: settings.cadenceFreq, type: settings.cadenceType };
@@ -936,16 +948,18 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
   const prevOffsets = sequenceOffsets.length === length ? [...sequenceOffsets] : null;
   const prevPcs = prevOffsets ? prevOffsets.map((o) => ((o % 12) + 12) % 12) : null;
 
-  const rollCandidateOffsets = () => {
-    const candidate = [0]; // Note 1 is always root (do, offset 0)
-    // In 3-note ear training, ban returning to unison do (offset 0) on Note 3 (do-X-do is no harder than a 2-note interval)
-    // Keep Stage 3's 3-note triad (only 3 offsets) exempted so it doesn't deterministically alternate 2 patterns.
-    const banUnisonReturnOnNote3 = length === 3 && validOffsets.length >= 4;
+  const startOnDo = isStartOnDo();
+  const firstSlot = startOnDo ? 1 : 0;
 
-    for (let i = 1; i < length; i++) {
-      const prevOff = candidate[i - 1];
+  const rollCandidateOffsets = () => {
+    const candidate = startOnDo ? [0] : [];
+    // If legacy Custom startOnDo is enabled on 3-note, ban returning to unison do on Note 3
+    const banUnisonReturnOnNote3 = startOnDo && length === 3 && validOffsets.length >= 4;
+
+    for (let i = firstSlot; i < length; i++) {
+      const prevOff = i > 0 ? candidate[i - 1] : null;
       const disallowOff = (off) => {
-        if (!settings.allowRepeats && off === prevOff) return true;
+        if (prevOff !== null && !settings.allowRepeats && off === prevOff) return true;
         if (banUnisonReturnOnNote3 && i === 2 && off === 0) return true;
         return false;
       };
@@ -991,9 +1005,9 @@ function generateSequence({ forceModulate = false, advanceBlock = false } = {}) 
   sequenceOffsets = chosenOffsets;
   sequence = chosenOffsets.map((off) => rootMidi + off);
   guesses = Array(length).fill(null);
-  guesses[0] = 0;
+  if (startOnDo) guesses[0] = 0;
   slotReplayCounts = Array(length).fill(0);
-  activeSlot = 1;
+  activeSlot = firstSlot;
   isConfirmed = false;
   cadencePlayedForCurrent = false;
   trialReadyAtMs = performance.now();
@@ -1038,9 +1052,9 @@ function buildCadenceChords(rootMidi, type) {
   }
   return [
     { notes: I,  duration: "4n", delayMs: 0 },
-    { notes: IV, duration: "4n", delayMs: 420 },
-    { notes: V,  duration: "4n", delayMs: 840 },
-    { notes: I,  duration: "2n", delayMs: 1260 }
+    { notes: IV, duration: "4n", delayMs: 330 },
+    { notes: V,  duration: "4n", delayMs: 660 },
+    { notes: I,  duration: "2n", delayMs: 990 }
   ];
 }
 
@@ -1059,7 +1073,7 @@ function scheduleCadence(type, gen, startOffsetMs = 0) {
     activeTimeouts.push(t);
   });
 
-  const totalDurationMs = type === "tonic" ? 680 : 1850;
+  const totalDurationMs = type === "tonic" ? 640 : 1520;
   const endT = setTimeout(() => {
     if (gen !== playbackGeneration) return;
     cadenceBtn.classList.remove("playing");
@@ -1084,7 +1098,8 @@ async function playCadenceOnly() {
 
 async function playSingleNote(index) {
   if (!isAudioReady || !instrument || index < 0 || index >= sequence.length) return;
-  if (!isConfirmed && index >= 1 && slotReplayCounts[index] !== undefined) {
+  const firstSlot = getFirstInputSlot();
+  if (!isConfirmed && index >= firstSlot && slotReplayCounts[index] !== undefined) {
     slotReplayCounts[index] += 1;
   }
   stopPlayback();
@@ -1142,8 +1157,9 @@ async function playSequence({ allowAutoCadence = true } = {}) {
 
 // Resolve a user's guessed pitch class into the closest singable/playable octave to the actual note
 function resolveGuessedMidi(index) {
-  if (index <= 0 || index >= sequence.length) return sequence[0];
-  const rootMidi = sequence[0];
+  if (index < 0 || index >= sequence.length) return currentRootMidi;
+  if (isStartOnDo() && index === 0) return sequence[0];
+  const rootMidi = currentRootMidi;
   const actualMidi = sequence[index];
   const guessPc = guesses[index];
   if (guessPc === null || guessPc === undefined) return actualMidi;
@@ -1168,8 +1184,92 @@ function resolveGuessedMidi(index) {
   return candidates[0];
 }
 
+// Functional Ear Training (Benbassat-style) tendency resolution path to nearest do
+function buildResolutionOffsets(off) {
+  const octBase = Math.floor(off / 12) * 12;
+  const pc = ((off % 12) + 12) % 12;
+  switch (pc) {
+    case 0:  return [off];
+    case 1:  return [off, octBase];
+    case 2:  return [off, octBase];
+    case 3:  return [off, octBase + 2, octBase];
+    case 4:  return [off, octBase + 2, octBase];
+    case 5:  return [off, octBase + 4, octBase + 2, octBase];
+    case 6:  return [off, octBase + 7, octBase + 12];
+    case 7:  return [off, octBase + 9, octBase + 11, octBase + 12];
+    case 8:  return [off, octBase + 7, octBase + 12];
+    case 9:  return [off, octBase + 11, octBase + 12];
+    case 10: return [off, octBase + 9, octBase + 7, octBase];
+    case 11: return [off, octBase + 12];
+    default: return [off];
+  }
+}
+
+function getResolveTargetInfo() {
+  const firstSlot = getFirstInputSlot();
+  const rootMidi = currentRootMidi;
+  // Prefer the first missed non-tonic slot; otherwise the last non-tonic slot
+  let chosenIdx = -1;
+  for (let i = firstSlot; i < sequence.length; i++) {
+    const actualPc = getSemitoneOffset(sequence[i], rootMidi);
+    if (guesses[i] !== actualPc && actualPc !== 0) {
+      chosenIdx = i;
+      break;
+    }
+  }
+  if (chosenIdx === -1) {
+    for (let i = sequence.length - 1; i >= firstSlot; i--) {
+      if (getSemitoneOffset(sequence[i], rootMidi) !== 0) {
+        chosenIdx = i;
+        break;
+      }
+    }
+  }
+  if (chosenIdx === -1) return null;
+  const off = sequenceOffsets[chosenIdx];
+  const path = buildResolutionOffsets(off).filter((o) => {
+    const m = rootMidi + o;
+    return m >= MIN_MIDI && m <= MAX_MIDI;
+  });
+  if (path.length < 2) return null;
+  const startName = getSolfegeName(((off % 12) + 12) % 12);
+  const endOff = path[path.length - 1];
+  const endLabel = endOff > 0 ? "↑do" : endOff < 0 ? "↓do" : "do";
+  return { index: chosenIdx, path, label: `${startName}→${endLabel}` };
+}
+
+async function playResolutionSequence() {
+  if (!isAudioReady || !instrument || !isConfirmed) return;
+  const info = getResolveTargetInfo();
+  if (!info) return;
+  stopPlayback();
+  await ensureAudioStarted();
+
+  const gen = playbackGeneration;
+  const stepMs = 340;
+  const btn = document.getElementById("banner-play-resolve-btn");
+  if (btn) btn.classList.add("is-playing");
+
+  info.path.forEach((off, idx) => {
+    const isLast = idx === info.path.length - 1;
+    const t = setTimeout(() => {
+      if (gen !== playbackGeneration) return;
+      instrument.triggerAttackRelease(midiToToneNote(currentRootMidi + off), isLast ? "2n" : "8n", undefined, isLast ? 0.85 : 0.72);
+      if (idx === 0) highlightNoteCard(info.index, stepMs * info.path.length, gen);
+    }, idx * stepMs);
+    activeTimeouts.push(t);
+  });
+
+  const endT = setTimeout(() => {
+    if (gen !== playbackGeneration) return;
+    if (btn) btn.classList.remove("is-playing");
+  }, info.path.length * stepMs + 220);
+  activeTimeouts.push(endT);
+}
+
 async function playGuessedNote(index) {
-  if (!isAudioReady || !instrument || !isConfirmed || index < 1 || index >= sequence.length) return;
+  const firstSlot = getFirstInputSlot();
+  if (!isAudioReady || !instrument || !isConfirmed || index < firstSlot || index >= sequence.length) return;
   stopPlayback();
   await ensureAudioStarted();
 
@@ -1187,7 +1287,8 @@ async function playGuessedSequence() {
 
   const gen = playbackGeneration;
   const { stepMs, duration } = SPEED_CONFIG[settings.speed];
-  const guessSeq = sequence.map((midi, idx) => (idx === 0 ? midi : resolveGuessedMidi(idx)));
+  const anchored = isStartOnDo();
+  const guessSeq = sequence.map((midi, idx) => (anchored && idx === 0 ? midi : resolveGuessedMidi(idx)));
   const guessBtn = document.getElementById("banner-play-guess-btn");
   if (guessBtn) guessBtn.classList.add("is-playing");
 
@@ -1227,7 +1328,8 @@ function highlightNoteCard(index, durationMs, gen) {
 function handleSolfegeSelect(semitone) {
   if (isConfirmed) return;
   const length = getActiveLength();
-  if (activeSlot < 1 || activeSlot >= length) activeSlot = 1;
+  const firstSlot = getFirstInputSlot();
+  if (activeSlot < firstSlot || activeSlot >= length) activeSlot = firstSlot;
 
   guesses[activeSlot] = semitone;
 
@@ -1242,10 +1344,11 @@ function handleSolfegeSelect(semitone) {
 }
 
 function findNextEmptySlot(fromIndex, length) {
+  const firstSlot = getFirstInputSlot();
   for (let i = fromIndex + 1; i < length; i++) {
     if (guesses[i] === null) return i;
   }
-  for (let i = 1; i < fromIndex; i++) {
+  for (let i = firstSlot; i < fromIndex; i++) {
     if (guesses[i] === null) return i;
   }
   return -1;
@@ -1253,7 +1356,8 @@ function findNextEmptySlot(fromIndex, length) {
 
 function allSlotsFilled() {
   const length = getActiveLength();
-  for (let i = 1; i < length; i++) {
+  const firstSlot = getFirstInputSlot();
+  for (let i = firstSlot; i < length; i++) {
     if (guesses[i] === null) return false;
   }
   return true;
@@ -1262,10 +1366,11 @@ function allSlotsFilled() {
 function handleClearAnswers() {
   if (isConfirmed) return;
   const length = getActiveLength();
-  for (let i = 1; i < length; i++) {
+  const firstSlot = getFirstInputSlot();
+  for (let i = firstSlot; i < length; i++) {
     guesses[i] = null;
   }
-  activeSlot = 1;
+  activeSlot = firstSlot;
   renderNoteCards();
   renderSolfegeGrid();
   renderActionState();
@@ -1279,17 +1384,18 @@ function handleConfirm() {
   if (!allSlotsFilled()) return;
 
   isConfirmed = true;
-  const rootMidi = sequence[0];
+  const rootMidi = currentRootMidi;
   const length = getActiveLength();
+  const firstSlot = getFirstInputSlot();
   const rec = getStageProgress(settings.activeStageId);
 
   const activeOffsets = getActiveOffsets();
   let correctCount = 0;
-  const totalTestable = length - 1;
+  const totalTestable = length - firstSlot;
 
   // --- Guided Warm-Up Branch (unscored for n=200 mastery block, still fills daily Ear Ring!) ---
   if (warmupActive && warmupMonitor) {
-    for (let i = 1; i < length; i++) {
+    for (let i = firstSlot; i < length; i++) {
       const actual = getSemitoneOffset(sequence[i], rootMidi);
       if (guesses[i] === actual) correctCount++;
     }
@@ -1355,7 +1461,7 @@ function handleConfirm() {
     ? rec.trials.filter(Boolean).length / rec.trials.length
     : 0.85;
   let expectedAccSum = 0;
-  for (let i = 1; i < length; i++) {
+  for (let i = firstSlot; i < length; i++) {
     const priorSt = rec.offsetStats && rec.offsetStats[String(sequenceOffsets[i])];
     const pCorrect = priorSt ? (priorSt.correct || 0) : 0;
     const pTotal = priorSt ? (priorSt.total || 0) : 0;
@@ -1363,7 +1469,7 @@ function handleConfirm() {
   }
   const expectedTrialAcc = totalTestable > 0 ? expectedAccSum / totalTestable : stageAvgAcc;
 
-  for (let i = 1; i < length; i++) {
+  for (let i = firstSlot; i < length; i++) {
     const actualOff = sequenceOffsets[i];
     const actual = getSemitoneOffset(sequence[i], rootMidi);
     const guessed = guesses[i];
@@ -1454,7 +1560,7 @@ function handleConfirm() {
   if (nemesisPairKey) {
     const [na, nb] = nemesisPairKey.split("-").map(Number);
     const testedPcs = [];
-    for (let i = 1; i < length; i++) testedPcs.push(getSemitoneOffset(sequence[i], rootMidi));
+    for (let i = firstSlot; i < length; i++) testedPcs.push(getSemitoneOffset(sequence[i], rootMidi));
     const involved = testedPcs.includes(na) || testedPcs.includes(nb);
     if (involved) {
       if (isPerfect) {
@@ -1630,7 +1736,7 @@ function renderArcadeStrip() {
         statusTxt.textContent = `Unscored for 200-trial block · ${ws.n} done`;
         skipBtn.textContent = "Skip →";
         if (ws.phase === "anchor") {
-          subTxt.textContent = `Anchoring do with 2-note intervals + full cadence (${ws.n + 1}/${ws.anchorCount})…`;
+          subTxt.textContent = `Anchoring key sense with 1-note cadence prompts (${ws.n + 1}/${ws.anchorCount})…`;
         } else if (ws.phase === "stretch") {
           subTxt.textContent = "Stretching into full stage length & notes with full cadence support…";
         } else {
@@ -1714,7 +1820,7 @@ function renderHeaderAndBanner() {
       : "Key every 5";
 
   document.getElementById("config-summary-text").textContent =
-    `${length} notes · ${registerDesc} · ${keyDesc}`;
+    `${length} ${length === 1 ? "note" : "notes"} · ${registerDesc} · ${keyDesc}`;
 
   const stageTag = document.getElementById("stage-tag");
   const stageName = document.getElementById("stage-name");
@@ -1749,17 +1855,18 @@ function renderHeaderAndBanner() {
 
 function renderNoteCards() {
   const length = getActiveLength();
+  const anchored = isStartOnDo();
   const grid = document.getElementById("notes-grid");
   grid.dataset.count = String(length);
   grid.innerHTML = "";
 
-  const rootMidi = sequence[0];
+  const rootMidi = currentRootMidi;
   const keyMetaPill = document.getElementById("key-meta-pill");
   const instructionText = document.getElementById("instruction-text");
 
   if (isConfirmed) {
-    keyMetaPill.textContent = `Root: ${midiToDisplayNote(rootMidi)}`;
-    instructionText.textContent = "Tap any note or Play Sequence to replay.";
+    keyMetaPill.textContent = `Key: ${NOTE_NAMES_DISPLAY[currentKeyPc]} (do = ${midiToDisplayNote(rootMidi)})`;
+    instructionText.textContent = "Tap any note or Resolve to hear its pull to do.";
   } else {
     const blockSize = getBlockSize();
     if (warmupActive && sequenceWarmupPhase === "anchor") {
@@ -1773,7 +1880,9 @@ function renderNoteCards() {
         ? `New key (1/${blockSize})`
         : `Key ${trialsInKey}/${blockSize}`;
     }
-    instructionText.textContent = "Tap Note buttons to listen individually.";
+    instructionText.textContent = length === 1
+      ? "Hear the cadence, then identify the note relative to do."
+      : "Hear the key, then identify every note (tap cards to replay).";
   }
 
   for (let i = 0; i < length; i++) {
@@ -1781,7 +1890,7 @@ function renderNoteCards() {
     card.className = "note-card";
     card.dataset.index = String(i);
 
-    const isRoot = i === 0;
+    const isRoot = anchored && i === 0;
     const actualSemitone = getSemitoneOffset(sequence[i], rootMidi);
     const guess = guesses[i];
 
@@ -1895,17 +2004,22 @@ function renderFeedbackBanner() {
     return;
   }
 
-  const rootMidi = sequence[0];
+  const rootMidi = currentRootMidi;
   const length = getActiveLength();
-  const total = length - 1;
+  const firstSlot = getFirstInputSlot();
+  const total = length - firstSlot;
   let right = 0;
-  for (let i = 1; i < length; i++) {
+  for (let i = firstSlot; i < length; i++) {
     if (guesses[i] === getSemitoneOffset(sequence[i], rootMidi)) right++;
   }
 
   const isPerfect = right === total;
   const metrics = computeProgressMetrics(settings.activeStageId);
   const runDone = metrics.n >= GOAL_TRIALS;
+  const resolveInfo = getResolveTargetInfo();
+  const resolveBtnHtml = resolveInfo
+    ? `<button type="button" class="feedback-cmp-btn is-resolve" id="banner-play-resolve-btn" ${!isAudioReady ? "disabled" : ""}>▶ Resolve ${resolveInfo.label}</button>`
+    : "";
 
   banner.className = `feedback-banner ${isPerfect ? "is-perfect" : "is-partial"}`;
   const compareButtonsHtml = !isPerfect
@@ -1913,9 +2027,10 @@ function renderFeedbackBanner() {
       <div class="feedback-compare-row">
         <button type="button" class="feedback-cmp-btn" id="banner-play-actual-btn" ${!isAudioReady ? "disabled" : ""}>▶ Actual</button>
         <button type="button" class="feedback-cmp-btn is-guess" id="banner-play-guess-btn" ${!isAudioReady ? "disabled" : ""}>▶ My Guess</button>
+        ${resolveBtnHtml}
       </div>
     `
-    : "";
+    : (resolveBtnHtml ? `<div class="feedback-compare-row">${resolveBtnHtml}</div>` : "");
 
   if (survivalActive && survivalOver) {
     const pbNote = survivalLastResult && survivalLastResult.isPB ? " — NEW PB! 🏆" : survivalLastResult ? ` (PB: ${survivalLastResult.best})` : "";
@@ -1934,8 +2049,8 @@ function renderFeedbackBanner() {
           runDone
             ? `${GOAL_TRIALS}/${GOAL_TRIALS} complete (${metrics.pct}%)! Ready to archive & start a new run.`
             : isPerfect
-            ? "Replay any note or tap Next Sequence when ready."
-            : "Compare Actual vs. My Guess below (or tap your crossed-out guess on any card)."
+            ? "Tap Resolve to lock in the tendency to do, or Next when ready."
+            : "Compare Actual vs. My Guess, or tap Resolve to hear how it pulls to do."
         }</div>
         ${compareButtonsHtml}
       </div>
@@ -1950,6 +2065,10 @@ function renderFeedbackBanner() {
   const guessBtn = document.getElementById("banner-play-guess-btn");
   if (guessBtn) {
     guessBtn.addEventListener("click", playGuessedSequence);
+  }
+  const resolveBtn = document.getElementById("banner-play-resolve-btn");
+  if (resolveBtn) {
+    resolveBtn.addEventListener("click", playResolutionSequence);
   }
   const bannerBtn = document.getElementById("banner-new-run-btn");
   if (bannerBtn) {
@@ -1978,8 +2097,12 @@ function renderSolfegeGrid() {
     label.innerHTML = "Answers graded — replay notes above or refresh";
     clearBtn.classList.add("hidden");
   } else {
-    label.innerHTML = `Select solfege for <strong>Note ${activeSlot + 1}</strong>`;
-    const hasAnyGuess = guesses.slice(1).some((g) => g !== null);
+    const length = getActiveLength();
+    const firstSlot = getFirstInputSlot();
+    label.innerHTML = length === 1
+      ? "Identify the <strong>scale degree</strong>"
+      : `Select solfege for <strong>Note ${activeSlot + 1}</strong>`;
+    const hasAnyGuess = guesses.slice(firstSlot).some((g) => g !== null);
     clearBtn.classList.toggle("hidden", !hasAnyGuess);
   }
 
@@ -2292,14 +2415,14 @@ function renderStatsModal() {
   // Session Form & Fatigue Curve
   renderSessionFormCard();
 
-  // Auto-fade phase info
-  const phase = getAutoFadePhase(metrics.n);
+  // Auto cadence policy info
+  const phase = getAutoFadePhase();
   document.getElementById("cadence-phase-pill").textContent =
     settings.cadenceFreq === "auto" ? phase.name : `Manual (${settings.cadenceFreq})`;
   document.getElementById("cadence-phase-desc").textContent =
     settings.cadenceFreq === "auto"
       ? phase.desc
-      : "Switch Cadence Mode to Auto-Fade in Settings to automatically fade cadences at trials 50 and 150.";
+      : "Switch Cadence Mode to Auto in Settings for Every Q on 1-note Key Sense and Key Change on 2–4 note stages.";
 
   // Top Confusion Pairs
   const confGroup = document.getElementById("confusions-group");
@@ -2527,13 +2650,13 @@ function renderSettingsModal() {
   document.querySelectorAll("#cadence-freq-control .seg-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cadenceFreq === settings.cadenceFreq);
   });
-  const showCadenceStyle = settings.cadenceFreq === "every" || settings.cadenceFreq === "keychange";
+  const showCadenceStyle = settings.cadenceFreq !== "manual";
   document.getElementById("cadence-type-wrap").classList.toggle("hidden", !showCadenceStyle);
   document.querySelectorAll("#cadence-type-control .seg-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cadenceType === settings.cadenceType);
   });
   const cadenceHintLabels = {
-    auto: "Auto-fades at 50 & 150",
+    auto: "1-Note: Every Q · 2–4 Note: Key Chg",
     every: "Before every question",
     keychange: "Once per key block",
     manual: "Button only"
@@ -2638,6 +2761,8 @@ function renderSettingsModal() {
   }
 
   // Checkboxes
+  const startDoToggle = document.getElementById("toggle-start-on-do");
+  if (startDoToggle) startDoToggle.checked = Boolean(settings.customStartOnDo);
   document.getElementById("toggle-allow-repeats").checked = settings.allowRepeats;
   document.getElementById("toggle-autoplay").checked = settings.autoPlay;
   const fatigueToggle = document.getElementById("toggle-fatigue-alerts");
@@ -2879,6 +3004,16 @@ function bindEvents() {
   });
 
   // Checkboxes
+  const startDoToggle = document.getElementById("toggle-start-on-do");
+  if (startDoToggle) {
+    startDoToggle.addEventListener("change", (e) => {
+      promoteCurrentStageToCustom();
+      settings.customStartOnDo = e.target.checked;
+      settingsDirtyForSequence = true;
+      saveSettings();
+      renderSettingsModal();
+    });
+  }
   document.getElementById("toggle-allow-repeats").addEventListener("change", (e) => {
     settings.allowRepeats = e.target.checked;
     settingsDirtyForSequence = true;
@@ -2952,7 +3087,7 @@ function bindEvents() {
     } else if (e.key >= "1" && e.key <= "4") {
       const idx = Number(e.key) - 1;
       if (idx < getActiveLength()) {
-        if (idx > 0 && !isConfirmed) {
+        if (idx >= getFirstInputSlot() && !isConfirmed) {
           activeSlot = idx;
           renderNoteCards();
           renderSolfegeGrid();
@@ -2968,6 +3103,9 @@ function bindEvents() {
     } else if (key === "g" && isConfirmed) {
       e.preventDefault();
       playGuessedSequence();
+    } else if (key === "v" && isConfirmed) {
+      e.preventDefault();
+      playResolutionSequence();
     } else if (key === "r") {
       e.preventDefault();
       handleRefresh(false);

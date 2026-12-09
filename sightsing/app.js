@@ -41,26 +41,27 @@
   const BORROWED_DEGREES = [0, 2, 3, 4, 5, 7, 8, 9, 10, 11];
   const ALL_12_DEGREES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
+  // All 13 Stages — Functional Key-Sense Roadmap (matches Solfege Ear Trainer!)
   const STAGES = [
-    { id: "stage-1",  num: 1,  phase: "Phase 1 · 2-Note Foundations",          name: "2-Note Major Scale",         description: "Major scale notes only (do to high do)",                 length: 2, offsets: [0, 2, 4, 5, 7, 9, 11, 12] },
-    { id: "stage-2",  num: 2,  phase: "Phase 1 · 2-Note Foundations",          name: "2-Note Chromatic (All 12)",  description: "All 12 chromatic notes (do to high do)",                 length: 2, offsets: buildOffsets(ALL_12_DEGREES, 0, 12) },
-    { id: "stage-3",  num: 3,  phase: "Phase 2 · 3-Note Diatonic (Above Do)",  name: "3-Note Major Triad",         description: "do, mi, so (above do only)",                             length: 3, offsets: [0, 4, 7] },
-    { id: "stage-4",  num: 4,  phase: "Phase 2 · 3-Note Diatonic (Above Do)",  name: "3-Note Major Pentatonic",    description: "do, re, mi, so, la (above do only)",                     length: 3, offsets: [0, 2, 4, 7, 9] },
-    { id: "stage-5",  num: 5,  phase: "Phase 2 · 3-Note Diatonic (Above Do)",  name: "3-Note Tetrachord + 5th",    description: "do, re, mi, fa, so (above do only)",                     length: 3, offsets: [0, 2, 4, 5, 7] },
-    { id: "stage-6",  num: 6,  phase: "Phase 2 · 3-Note Diatonic (Above Do)",  name: "3-Note Full Upper Octave",   description: "do, re, mi, fa, so, la, ti, high do",                    length: 3, offsets: [0, 2, 4, 5, 7, 9, 11, 12] },
-    { id: "stage-7",  num: 7,  phase: "Phase 3 · 3-Note Below the Root",       name: "3-Note Dominant Anchor",     description: "low so, low ti, do, re, mi",                             length: 3, offsets: [-5, -1, 0, 2, 4] },
-    { id: "stage-8",  num: 8,  phase: "Phase 3 · 3-Note Below the Root",       name: "3-Note Below & Above Do",    description: "Full diatonic range (low so to high do)",                length: 3, offsets: buildOffsets(MAJOR_DEGREES, -5, 12) },
-    { id: "stage-9",  num: 9,  phase: "Phase 4 · 3-Note Chromatic",            name: "3-Note Borrowed Minor",      description: "Diatonic + me (♭3), le (♭6), te (♭7) in range",          length: 3, offsets: buildOffsets(BORROWED_DEGREES, -12, 12) },
-    { id: "stage-10", num: 10, phase: "Phase 4 · 3-Note Chromatic",            name: "3-Note All 12 Chromatic",    description: "All 12 notes (adds ra ♭2 & se ♭5) in range",             length: 3, offsets: buildOffsets(ALL_12_DEGREES, -12, 12) },
-    { id: "stage-11", num: 11, phase: "Phase 5 · 4-Note Goal",                 name: "4-Note Full Diatonic",       description: "Major scale notes within your vocal range",              length: 4, offsets: buildOffsets(MAJOR_DEGREES, -12, 12) },
-    { id: "stage-12", num: 12, phase: "Phase 5 · 4-Note Goal",                 name: "4-Note Borrowed Minor",      description: "Diatonic + me (♭3), le (♭6), te (♭7) in range",          length: 4, offsets: buildOffsets(BORROWED_DEGREES, -12, 12) },
-    { id: "stage-13", num: 13, phase: "Phase 5 · 4-Note Goal",                 name: "4-Note All 12 Chromatic",    description: "All 12 chromatic notes within your vocal range",         length: 4, offsets: buildOffsets(ALL_12_DEGREES, -12, 12) }
+    { id: "ks-1",  num: 1,  phase: "Phase 1 · 1-Note Key Sense",          name: "1-Note Major Scale",        description: "Cadence → sing 1 note (do to ↑do, no do anchor)",  length: 1, offsets: [0, 2, 4, 5, 7, 9, 11, 12] },
+    { id: "ks-2",  num: 2,  phase: "Phase 1 · 1-Note Key Sense",          name: "1-Note Full Range",         description: "Cadence → sing 1 note (low so to ↑do)",            length: 1, offsets: buildOffsets(MAJOR_DEGREES, -5, 12) },
+    { id: "ks-3",  num: 3,  phase: "Phase 2 · 2-Note Free Entry",         name: "2-Note Major Pentatonic",   description: "do, re, mi, so, la (unanchored)",                  length: 2, offsets: [0, 2, 4, 7, 9] },
+    { id: "ks-4",  num: 4,  phase: "Phase 2 · 2-Note Free Entry",         name: "2-Note Pentachord (do–so)", description: "do, re, mi, fa, so (locks mi↔fa unanchored)",      length: 2, offsets: [0, 2, 4, 5, 7] },
+    { id: "ks-5",  num: 5,  phase: "Phase 2 · 2-Note Free Entry",         name: "2-Note Full Upper Octave",  description: "do to ↑do (2 unanchored notes + leaps)",           length: 2, offsets: [0, 2, 4, 5, 7, 9, 11, 12] },
+    { id: "ks-6",  num: 6,  phase: "Phase 2 · 2-Note Free Entry",         name: "2-Note Below & Above Do",   description: "low so to ↑do (unanchored across do)",             length: 2, offsets: buildOffsets(MAJOR_DEGREES, -5, 12) },
+    { id: "ks-7",  num: 7,  phase: "Phase 3 · 3-Note Diatonic Melodies",  name: "3-Note Upper Octave",       description: "3 unanchored major notes (do to ↑do)",             length: 3, offsets: [0, 2, 4, 5, 7, 9, 11, 12] },
+    { id: "ks-8",  num: 8,  phase: "Phase 3 · 3-Note Diatonic Melodies",  name: "3-Note Full Diatonic",      description: "3 unanchored notes (low so to ↑do)",               length: 3, offsets: buildOffsets(MAJOR_DEGREES, -5, 12) },
+    { id: "ks-9",  num: 9,  phase: "Phase 4 · Chromatic in Key",          name: "1-Note All 12 Chromatic",   description: "Cadence → sing 1 chromatic note in range",         length: 1, offsets: buildOffsets(ALL_12_DEGREES, 0, 12) },
+    { id: "ks-10", num: 10, phase: "Phase 4 · Chromatic in Key",          name: "2-Note Borrowed Minor",     description: "Diatonic + me (♭3), le (♭6), te (♭7) in range",    length: 2, offsets: buildOffsets(BORROWED_DEGREES, -5, 12) },
+    { id: "ks-11", num: 11, phase: "Phase 4 · Chromatic in Key",          name: "3-Note All 12 Chromatic",   description: "3 unanchored chromatic notes in range",            length: 3, offsets: buildOffsets(ALL_12_DEGREES, -12, 12) },
+    { id: "ks-12", num: 12, phase: "Phase 5 · 4-Note Melodic Mastery",    name: "4-Note Full Diatonic",      description: "4 unanchored major notes in range",                length: 4, offsets: buildOffsets(MAJOR_DEGREES, -5, 12) },
+    { id: "ks-13", num: 13, phase: "Phase 5 · 4-Note Melodic Mastery",    name: "4-Note All 12 Chromatic",   description: "4 unanchored chromatic notes in range",            length: 4, offsets: buildOffsets(ALL_12_DEGREES, -12, 12) }
   ];
 
   const DEFAULT_SETTINGS = {
     mode: "sight",         // "sight" | "echo"
     echoDelaySec: 5,       // 3 | 5 | 8
-    activeStageId: "stage-1",
+    activeStageId: "ks-1",
     voiceRange: "tenor",
     toleranceCents: 25,
     cadenceFreq: "auto",   // "auto" | "every" | "keychange" | "manual"
@@ -119,7 +120,7 @@
       return {
         mode: urlMode || (p.mode === "echo" ? "echo" : "sight"),
         echoDelaySec: [3, 5, 8].includes(Number(p.echoDelaySec)) ? Number(p.echoDelaySec) : 5,
-        activeStageId: STAGES.some((s) => s.id === p.activeStageId) ? p.activeStageId : "stage-1",
+        activeStageId: STAGES.some((s) => s.id === p.activeStageId) ? p.activeStageId : "ks-1",
         voiceRange: VOICE_RANGES[p.voiceRange] ? p.voiceRange : "tenor",
         toleranceCents: [20, 25, 35].includes(Number(p.toleranceCents)) ? Number(p.toleranceCents) : 25,
         cadenceFreq: ["auto", "every", "keychange", "manual"].includes(p.cadenceFreq) ? p.cadenceFreq : "auto",
@@ -275,9 +276,9 @@
     if (type === "tonic") return [{ notes: I, duration: "2n", delayMs: 0 }];
     return [
       { notes: I, duration: "4n", delayMs: 0 },
-      { notes: IV, duration: "4n", delayMs: 400 },
-      { notes: V, duration: "4n", delayMs: 800 },
-      { notes: I, duration: "2n", delayMs: 1200 }
+      { notes: IV, duration: "4n", delayMs: 330 },
+      { notes: V, duration: "4n", delayMs: 660 },
+      { notes: I, duration: "2n", delayMs: 990 }
     ];
   }
 
@@ -307,28 +308,22 @@
     chords.forEach((c) => {
       const t = setTimeout(() => {
         if (gen !== playbackGen) return;
-        instrument.triggerAttackRelease(c.notes.map(midiToToneNote), c.duration, undefined, 0.65);
+        instrument.triggerAttackRelease(c.notes.map(midiToToneNote), c.duration, undefined, 0.68);
       }, c.delayMs);
       activeTimeouts.push(t);
     });
 
-    const rootDelay = type === "tonic" ? 720 : 1850;
-    const tRoot = setTimeout(() => {
-      if (gen !== playbackGen) return;
-      instrument.triggerAttackRelease(midiToToneNote(currentRootMidi), "2n", undefined, 0.9);
-    }, rootDelay);
+    const totalMs = type === "tonic" ? 680 : 1560;
     const tEnd = setTimeout(() => {
       if (gen === playbackGen) btn.classList.remove("playing");
-    }, rootDelay + 750);
-    activeTimeouts.push(tRoot, tEnd);
+    }, totalMs);
+    activeTimeouts.push(tEnd);
   }
 
   async function playReferenceForNewPrompt() {
     if (!isAudioReady || !instrument || currentRootMidi === null) return;
-    const rec = getStageProgress(settings.activeStageId);
-    const n = rec.trials.length;
+    const stage = getActiveStage();
     if (settings.cadenceFreq === "manual") {
-      await playRootNoteOnly();
       return;
     }
     if (settings.cadenceFreq === "every") {
@@ -337,18 +332,13 @@
     }
     if (settings.cadenceFreq === "keychange") {
       if (justModulated) await playCadenceAndRoot("full");
-      else await playRootNoteOnly();
       return;
     }
-    // Auto-fade: 1-50 full on every; 51-150 full on key change; 151+ tonic I on key change
-    if (n < 50) {
+    // Auto Key-Sense policy: Every Q in Phase 1 (1-Note) -> Key Change in Phases 2-5
+    if (stage.length === 1) {
       await playCadenceAndRoot("full");
-    } else if (n < 150) {
-      if (justModulated) await playCadenceAndRoot("full");
-      else await playRootNoteOnly();
-    } else {
-      if (justModulated) await playCadenceAndRoot("tonic");
-      else await playRootNoteOnly();
+    } else if (justModulated) {
+      await playCadenceAndRoot("full");
     }
   }
 
@@ -527,12 +517,12 @@
     const rec = getStageProgress(stage.id);
 
     const prevKey = sequenceOffsets.join(",");
-    let chosen = [0];
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const cand = [0];
-      for (let i = 1; i < stage.length; i++) {
-        const prev = cand[i - 1];
-        const pool = validOffsets.filter((o) => o !== prev);
+    let chosen = [];
+    for (let attempt = 0; attempt < 14; attempt++) {
+      const cand = [];
+      for (let i = 0; i < stage.length; i++) {
+        const prev = i > 0 ? cand[i - 1] : null;
+        const pool = prev !== null ? validOffsets.filter((o) => o !== prev) : validOffsets;
         const pickPool = pool.length > 0 ? pool : validOffsets;
         const picked = weightedPick(pickPool, (off) => {
           const st = rec.offsetStats[String(off)];
@@ -628,23 +618,23 @@
     holdFill.style.width = "100%";
 
     let startDelayMs = 0;
-    const rec = getStageProgress(settings.activeStageId);
+    const stage = getActiveStage();
     const shouldCadence =
       settings.cadenceFreq === "every" ||
       (settings.cadenceFreq === "keychange" && justModulated) ||
-      (settings.cadenceFreq === "auto" && (rec.trials.length < 50 || justModulated));
+      (settings.cadenceFreq === "auto" && (stage.length === 1 || justModulated));
 
     if (shouldCadence && settings.cadenceFreq !== "manual") {
-      const cadType = settings.cadenceFreq === "auto" && rec.trials.length >= 150 ? "tonic" : "full";
+      const cadType = "full";
       const chords = buildCadenceChords(currentRootMidi, cadType);
       chords.forEach((c) => {
         const t = setTimeout(() => {
           if (gen !== playbackGen || echoPhase !== "listening") return;
-          instrument.triggerAttackRelease(c.notes.map(midiToToneNote), c.duration, undefined, 0.62);
+          instrument.triggerAttackRelease(c.notes.map(midiToToneNote), c.duration, undefined, 0.65);
         }, c.delayMs);
         activeTimeouts.push(t);
       });
-      startDelayMs = cadType === "tonic" ? 780 : 1920;
+      startDelayMs = 1600;
     }
 
     const noteStepMs = 620;
@@ -740,9 +730,8 @@
     const stage = getActiveStage();
     const prog = getStageProgress(stage.id);
 
-    // Update per-offset accuracy (for Notes 2..N, plus root do tracking)
+    // Update per-offset accuracy for ALL free-entry notes
     score.notes.forEach((n, idx) => {
-      if (idx === 0) return;
       const offKey = String(sequenceOffsets[idx]);
       if (!prog.offsetStats[offKey]) prog.offsetStats[offKey] = { correct: 0, total: 0 };
       prog.offsetStats[offKey].total += 1;
@@ -863,7 +852,9 @@
     });
     document.getElementById("instruction-text").innerHTML = isEcho
       ? `Tap <strong>Hear &amp; Hold</strong>, internalize silently for ${settings.echoDelaySec}s, then sing it back:`
-      : "Hear <strong>do</strong>, then sing these notes at your own pace:";
+      : sequenceOffsets.length === 1
+      ? "Hear the <strong>cadence</strong>, then sing this scale degree in key:"
+      : "Hear the <strong>key</strong>, then sing these notes at your own pace:";
 
     updatePrimaryActionButton();
 
@@ -887,13 +878,13 @@
     sequenceOffsets.forEach((off, idx) => {
       const card = document.createElement("div");
       const scoredNote = lastTake ? lastTake.score.notes[idx] : null;
-      const isHiddenCard = hideEchoTarget && idx > 0;
-      card.className = `prompt-card${idx === 0 ? " is-root" : ""}${isHiddenCard ? " is-hidden-echo" : ""}${scoredNote ? ` tier-${scoredNote.tier}` : ""}`;
+      const isHiddenCard = hideEchoTarget;
+      card.className = `prompt-card${isHiddenCard ? " is-hidden-echo" : ""}${scoredNote ? ` tier-${scoredNote.tier}` : ""}`;
 
-      const solfLabel = isHiddenCard ? "?" : (idx === 0 ? "do" : formatOffsetSolfege(off, validOffsets));
+      const solfLabel = isHiddenCard ? "?" : formatOffsetSolfege(off, validOffsets);
       const targetDisp = PE.midiToDisplayName(sequenceMidis[idx]);
 
-      let subHtml = `<span class="pc-sub">${idx === 0 ? `root · ${targetDisp}` : isHiddenCard ? "recall" : lastTake ? targetDisp : "sing"}</span>`;
+      let subHtml = `<span class="pc-sub">${isHiddenCard ? "recall" : lastTake ? targetDisp : "sing"}</span>`;
       let centsHtml = "";
       if (scoredNote) {
         const cStr = scoredNote.cents === null
@@ -903,7 +894,7 @@
       }
 
       card.innerHTML = `
-        <span class="pc-label">Note ${idx + 1}</span>
+        <span class="pc-label">${sequenceOffsets.length === 1 ? "Target Note" : `Note ${idx + 1}`}</span>
         <span class="pc-solfege">${solfLabel}</span>
         ${subHtml}
         ${centsHtml}
@@ -1140,7 +1131,7 @@
       b.classList.toggle("active", Number(b.dataset.tol) === settings.toleranceCents);
     });
 
-    const cadLabels = { auto: "Auto-Fade", every: "Every Q", keychange: "Key Chg", manual: "Do Only" };
+    const cadLabels = { auto: "Auto (P1 Every Q)", every: "Every Q", keychange: "Key Chg", manual: "Manual" };
     document.getElementById("cadence-hint").textContent = cadLabels[settings.cadenceFreq];
     document.querySelectorAll("#cadence-freq-control .seg-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.cadenceFreq === settings.cadenceFreq);

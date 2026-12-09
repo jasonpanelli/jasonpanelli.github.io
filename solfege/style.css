@@ -527,6 +527,11 @@ button {
   gap: 10px;
 }
 
+.notes-grid[data-count="1"] {
+  grid-template-columns: minmax(150px, 210px);
+  justify-content: center;
+}
+
 .notes-grid[data-count="2"] {
   grid-template-columns: repeat(2, 1fr);
 }
@@ -2033,4 +2038,14 @@ button {
 
 .warmup-banner.is-ready .warmup-sub-text {
   color: #a7f3d0;
+}
+
+.feedback-cmp-btn.is-resolve {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+.feedback-cmp-btn.is-resolve:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.28);
 }

@@ -60,7 +60,7 @@
     "Record a strong performance all the way through without stopping"
   ];
 
-  // 5-Venue Concert Tour World Map (connects Ear · Delayed Echo · Sight-Sing!)
+  // 5-Venue Concert Tour World Map (connects Ear · Delayed Echo · Sight-Sing across all 5 Key-Sense Phases!)
   const TOUR_VENUES = [
     {
       id: "v1",
@@ -68,7 +68,7 @@
       name: "Bedroom Practice",
       icon: "🏠",
       earStages: [1, 2],
-      subtitle: "Phase 1 · 2-Note Foundations (Major & Chromatic)"
+      subtitle: "Phase 1 · 1-Note Key Sense (Major & Full Range)"
     },
     {
       id: "v2",
@@ -76,7 +76,7 @@
       name: "Coffeehouse Open Mic",
       icon: "☕",
       earStages: [3, 4, 5, 6],
-      subtitle: "Phase 2 · 3-Note Diatonic Above Do"
+      subtitle: "Phase 2 · 2-Note Free-Entry Phrases"
     },
     {
       id: "v3",
@@ -84,23 +84,23 @@
       name: "Underground Jazz Club",
       icon: "🎷",
       earStages: [7, 8],
-      subtitle: "Phase 3 · 3-Note Below & Around Do"
+      subtitle: "Phase 3 · 3-Note Diatonic Melodies"
     },
     {
       id: "v4",
       num: 4,
       name: "City Theater",
       icon: "🎭",
-      earStages: [9, 10],
-      subtitle: "Phase 4 · 3-Note Borrowed Minor & All 12 Chromatic"
+      earStages: [9, 10, 11],
+      subtitle: "Phase 4 · Chromatic Color in Key (1→2→3 Notes)"
     },
     {
       id: "v5",
       num: 5,
       name: "Sold-Out Arena",
       icon: "🏟️",
-      earStages: [11, 12, 13],
-      subtitle: "Phase 5 · 4-Note Mastery (Diatonic → All 12)"
+      earStages: [12, 13],
+      subtitle: "Phase 5 · 4-Note Melodic Mastery"
     }
   ];
 
@@ -1178,7 +1178,7 @@
     const stageStatusMap = {};
 
     for (let i = 1; i <= 13; i++) {
-      const id = `stage-${i}`;
+      const id = `ks-${i}`;
       const rec = solfegeRaw[id];
       const skipped = Boolean(st.ear.skippedStages[id]);
       const n = Array.isArray(rec?.trials) ? rec.trials.length : 0;
@@ -1233,7 +1233,7 @@
       let closestMission = null;
       const statusMap = {};
       for (let i = 1; i <= 13; i++) {
-        const id = `stage-${i}`;
+        const id = `ks-${i}`;
         const rec = raw[id];
         const isSkipped = Boolean(skippedMap && skippedMap[id]);
         const n = Array.isArray(rec?.trials) ? rec.trials.length : 0;
