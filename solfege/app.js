@@ -1246,7 +1246,7 @@ async function playResolutionSequence() {
   await ensureAudioStarted();
 
   const gen = playbackGeneration;
-  const stepMs = 340;
+  const stepMs = 440;
   const btn = document.getElementById("banner-play-resolve-btn");
   if (btn) btn.classList.add("is-playing");
 
@@ -1254,7 +1254,12 @@ async function playResolutionSequence() {
     const isLast = idx === info.path.length - 1;
     const t = setTimeout(() => {
       if (gen !== playbackGeneration) return;
-      instrument.triggerAttackRelease(midiToToneNote(currentRootMidi + off), isLast ? "2n" : "8n", undefined, isLast ? 0.85 : 0.72);
+      instrument.triggerAttackRelease(
+        midiToToneNote(currentRootMidi + off),
+        isLast ? 1.25 : 0.56,
+        undefined,
+        isLast ? 0.85 : 0.74
+      );
       if (idx === 0) highlightNoteCard(info.index, stepMs * info.path.length, gen);
     }, idx * stepMs);
     activeTimeouts.push(t);
@@ -1263,7 +1268,7 @@ async function playResolutionSequence() {
   const endT = setTimeout(() => {
     if (gen !== playbackGeneration) return;
     if (btn) btn.classList.remove("is-playing");
-  }, info.path.length * stepMs + 220);
+  }, info.path.length * stepMs + 400);
   activeTimeouts.push(endT);
 }
 
