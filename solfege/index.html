@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Solfege Ear Trainer</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <script src="../shared/studio-state.js?v=10"></script>
   <script src="fatigue.js?v=6"></script>
@@ -142,17 +142,20 @@
         <div id="notes-grid" class="notes-grid" data-count="3"></div>
       </section>
 
-      <!-- Feedback Banner (shown after Confirm) -->
-      <section id="feedback-banner" class="feedback-banner hidden" aria-live="polite"></section>
+      <!-- Answer / Feedback Stage (fixed-height grid overlap so Confirm / Next NEVER shifts!) -->
+      <div class="answer-stage">
+        <!-- Solfege Input Section (keeps exact box height while hidden after Confirm) -->
+        <section id="input-section" class="input-section" aria-label="Solfege answer input">
+          <div class="input-header">
+            <span id="active-slot-label" class="active-slot-label">Select solfege for <strong>Note 1</strong></span>
+            <button id="clear-answers-btn" class="text-btn" type="button">Clear</button>
+          </div>
+          <div id="solfege-grid" class="solfege-grid" role="group" aria-label="Solfege choices"></div>
+        </section>
 
-      <!-- Solfege Input Section -->
-      <section id="input-section" class="input-section" aria-label="Solfege answer input">
-        <div class="input-header">
-          <span id="active-slot-label" class="active-slot-label">Select solfege for <strong>Note 2</strong></span>
-          <button id="clear-answers-btn" class="text-btn" type="button">Clear</button>
-        </div>
-        <div id="solfege-grid" class="solfege-grid" role="group" aria-label="Solfege choices"></div>
-      </section>
+        <!-- Feedback Banner (appears in place of the locked keypad after Confirm) -->
+        <section id="feedback-banner" class="feedback-banner hidden" aria-live="polite"></section>
+      </div>
 
       <!-- Bottom Action Bar -->
       <section class="action-bar">
